@@ -180,6 +180,8 @@ struct Request {
     #[serde(default)]
     completion: Field,
     #[serde(default)]
+    tool_outcome: Field,
+    #[serde(default)]
     selection: Field,
     #[serde(default)]
     revision: Field,
@@ -223,6 +225,7 @@ impl Request {
             &self.after,
             &self.receipts,
             &self.offset,
+            &self.tool_outcome,
         ]
         .map(|field| field.0.is_some());
         let expected_indices: &[usize] = match self.kind {
@@ -230,6 +233,7 @@ impl Request {
             Kind::Replication => &[0],
             Kind::Read => &[0],
             Kind::Commit => &[1, 2, 3],
+            Kind::Complete if self.tool_outcome.0.is_some() => &[3, 16],
             Kind::Complete => &[3],
             Kind::Select => &[4],
             Kind::ProjectionStillCurrent => &[4, 5],
@@ -369,7 +373,16 @@ fn execute(store: &mut Store, raw: &str) -> Result<String, Error> {
             if self::raw(&request.completion)?.len() > MAX_ENCODED_OPERATION_BYTES {
                 return Err(codec::limit("encoded_operation_bytes").into());
             }
-            success(store.complete_body(parse::<OperationBody>(&request.completion)?)?)
+            let tool_outcome = request
+                .tool_outcome
+                .0
+                .as_ref()
+                .map(|_| parse(&request.tool_outcome))
+                .transpose()?;
+            success(store.complete_body_with_tool_outcome(
+                parse::<OperationBody>(&request.completion)?,
+                tool_outcome,
+            )?)
         }
         Kind::Select => {
             store.select(parse(&request.selection)?)?;

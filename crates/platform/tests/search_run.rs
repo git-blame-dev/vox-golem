@@ -20,6 +20,302 @@ use voxgolem_platform::{custom_openai::*, search::*, search_control::Cancellatio
 static FIXTURE_ID: AtomicU64 = AtomicU64::new(0);
 static FIXTURE_LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
 
+#[derive(Default)]
+struct SyntheticFolder(std::sync::Mutex<String>);
+
+impl voxgolem_platform::file_tools::TextFolder for SyntheticFolder {
+    fn agents_document(&self) -> Option<String> {
+        Some(
+            "## Personal notes\nInbox: synthetic.org\nPrepend a timestamped Org entry above existing entries.\n## Other\nSynthetic excluded rule".into(),
+        )
+    }
+    fn local_timestamp(&self) -> Option<String> {
+        Some("2026-01-02 Fri 10:00".into())
+    }
+    fn read(&self, path: &str) -> Result<String, &'static str> {
+        assert_eq!(path, "synthetic.org");
+        Ok(self.0.lock().unwrap().clone())
+    }
+    fn replace(&self, path: &str, expected: &str, replacement: &str) -> Result<(), &'static str> {
+        assert_eq!(self.read(path)?, expected);
+        *self.0.lock().unwrap() = replacement.into();
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn configured_folder_supports_todo_shorthand_and_contextual_or_named_removal() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use voxgolem_platform::file_tools::FileTurn;
+
+    let original = "#+TITLE: Synthetic\n* TODO Existing\n";
+    let added = "* TODO Water the test plants\n[2026-01-02 Fri 10:00]\n";
+    let updated = format!("#+TITLE: Synthetic\n{added}* TODO Existing\n");
+    let folder = Arc::new(SyntheticFolder(std::sync::Mutex::new(original.into())));
+    let add_request = "Add to my to-do list to water the test plants";
+    let added_reply = "Added Water the test plants to synthetic.org.";
+    let add = || {
+        (
+            add_request,
+            original,
+            updated.as_str(),
+            "* TODO Existing",
+            format!("{added}* TODO Existing"),
+        )
+    };
+    let remove = |request| (request, updated.as_str(), original, added, String::new());
+    for (user, before, after, old, replacement) in [
+        add(),
+        remove("Remove Water the test plants from synthetic.org"),
+        add(),
+        remove("Actually remove"),
+    ] {
+        let mut hash = DefaultHasher::new();
+        before.hash(&mut hash);
+        let (config, _auth, server) = fixture(vec![
+            vec![
+                call("read", "read_text", json!({"grant":"files","path":"synthetic.org"})),
+                search_call("unexpected-web"),
+            ],
+            vec![
+                search_call("unexpected-web-later"),
+                call("edit", "edit_text", json!({"grant":"files","path":"synthetic.org", "revision":format!("{:016x}", hash.finish()), "old_text":old, "text":replacement}))
+            ],
+            vec![answer()],
+        ]).await;
+        let turn = FileTurn::from_folder(folder.clone());
+        let client = CustomOpenAiClient::new(config).unwrap();
+        let mut web = WebService::new(EvidenceTransport { calls: vec![] });
+        run_with_file_events(
+            &client,
+            &CustomOpenAiPrompt {
+                prompt: user.into(),
+                history: if user == "Actually remove" {
+                    vec![
+                        CustomOpenAiMessage {
+                            role: CustomOpenAiRole::User,
+                            content_type: CustomOpenAiContentType::OutputText,
+                            text: add_request.into(),
+                        },
+                        CustomOpenAiMessage {
+                            role: CustomOpenAiRole::Assistant,
+                            content_type: CustomOpenAiContentType::OutputText,
+                            text: added_reply.into(),
+                        },
+                    ]
+                } else {
+                    Vec::new()
+                },
+                ..prompt()
+            },
+            RunContext {
+                conversation_id: "synthetic-conversation",
+                instructions: "Synthetic style.",
+                web_enabled: true,
+            },
+            &mut web,
+            &Cancellation::default(),
+            |_| Ok(()),
+            &turn,
+        )
+        .await
+        .unwrap();
+        assert_eq!(turn.saved_folder_path().as_deref(), Some("synthetic.org"));
+        assert_eq!(*folder.0.lock().unwrap(), after);
+        assert!(web.transport.calls.is_empty());
+        let requests = server.await.unwrap();
+        assert_eq!(
+            tool_output(&requests[1], "unexpected-web"),
+            json!({"error":"tool_unavailable"})
+        );
+        assert_eq!(tool_output(&requests[2], "edit"), json!({"saved":true}));
+        if user == "Actually remove" {
+            assert!(requests[0]["input"].to_string().contains(added_reply));
+        }
+        let initial_tools = requests[0]["tools"].as_array().unwrap();
+        for name in ["read_text", "edit_text", "web_search"] {
+            assert!(initial_tools.iter().any(|tool| tool["name"] == name));
+        }
+        assert!(requests[1]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|tool| !tool["name"].as_str().unwrap().starts_with("web_")));
+        let instructions = requests[0]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("Inbox: synthetic.org"));
+        assert_eq!(
+            tool_output(&requests[1], "read")["local_timestamp"],
+            "2026-01-02 Fri 10:00"
+        );
+        assert_eq!(
+            tool_output(&requests[2], "unexpected-web-later"),
+            json!({"error":"tool_unavailable"})
+        );
+        assert!(!instructions.contains("Synthetic excluded rule"));
+    }
+}
+
+#[tokio::test]
+async fn web_first_keeps_local_files_unavailable_in_same_and_later_rounds() {
+    use voxgolem_platform::file_tools::FileTurn;
+
+    let read = |id| {
+        call(
+            id,
+            "read_text",
+            json!({"grant":"files","path":"synthetic.org"}),
+        )
+    };
+    let (config, _auth, server) = fixture(vec![
+        vec![search_call("web"), read("read-same-round")],
+        vec![read("read-later")],
+        vec![answer()],
+    ])
+    .await;
+    let client = CustomOpenAiClient::new(config).unwrap();
+    let turn = FileTurn::from_folder(Arc::new(SyntheticFolder::default()));
+    let mut web = WebService::new(EvidenceTransport { calls: vec![] });
+    let mut file_events = vec![];
+    run_with_file_events(
+        &client,
+        &prompt(),
+        RunContext {
+            conversation_id: "synthetic-isolation",
+            instructions: "Synthetic style.",
+            web_enabled: true,
+        },
+        &mut web,
+        &Cancellation::default(),
+        |event| {
+            if let RunEvent::File(activity) = event {
+                file_events.push(activity);
+            }
+            Ok(())
+        },
+        &turn,
+    )
+    .await
+    .unwrap();
+    assert_eq!(file_events, [Activity::Denied, Activity::Denied]);
+    assert_eq!(web.transport.calls.len(), 1);
+    let requests = server.await.unwrap();
+    assert_eq!(
+        tool_output(&requests[1], "read-same-round"),
+        json!({"error":"access_denied"})
+    );
+    assert_eq!(
+        tool_output(&requests[2], "read-later"),
+        json!({"error":"access_denied"})
+    );
+    assert!(requests[1]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|tool| !matches!(tool["name"].as_str(), Some("read_text" | "edit_text"))));
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test]
+async fn scoped_file_turn_saves_once_and_reports_native_receipt() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use voxgolem_core::config::{FileGrant, FileToolsConfig};
+    use voxgolem_platform::file_tools::{FileTools, FileTurn};
+
+    let original = "#+TITLE: Synthetic\n* TODO Existing\n";
+    let mut hash = DefaultHasher::new();
+    original.hash(&mut hash);
+    let edit = call(
+        "synthetic-edit",
+        "edit_text",
+        json!({
+            "grant": "inbox", "revision": format!("{:016x}", hash.finish()),
+            "old_text": "* TODO Existing", "text": "* TODO Buy synthetic bolts\n* TODO Existing"
+        }),
+    );
+    let (config, auth, server) = fixture(vec![
+        vec![call(
+            "synthetic-read",
+            "read_text",
+            json!({"grant":"inbox"}),
+        )],
+        vec![edit.clone()],
+        vec![edit],
+        vec![answer()],
+    ])
+    .await;
+    let path = auth.0.with_extension("org");
+    std::fs::write(&path, original).unwrap();
+    let grants = FileToolsConfig {
+        grants: [(
+            "inbox".into(),
+            FileGrant {
+                path: path.clone(),
+                directory: false,
+                writable: true,
+            },
+        )]
+        .into(),
+        ..Default::default()
+    };
+    let user_prompt = CustomOpenAiPrompt {
+        prompt: "Add a todo to buy synthetic bolts".into(),
+        ..prompt()
+    };
+    let files = FileTools::default();
+    files.bind_roots(&grants);
+    let turn = FileTurn::from_config(&grants, &files).unwrap();
+    let client = CustomOpenAiClient::new(config).unwrap();
+    let mut web = WebService::new(EvidenceTransport { calls: vec![] });
+    let mut activities = vec![];
+    let result = run_with_file_events(
+        &client,
+        &user_prompt,
+        RunContext {
+            conversation_id: "synthetic-conversation",
+            instructions: "Synthetic style.",
+            web_enabled: true,
+        },
+        &mut web,
+        &Cancellation::default(),
+        |event| {
+            if let RunEvent::File(activity) = event {
+                activities.push(activity);
+            }
+            Ok(())
+        },
+        &turn,
+    )
+    .await;
+    let persisted = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(result.is_ok(), "{result:?}");
+    assert!(turn.saved());
+    assert_eq!(
+        activities,
+        [
+            Activity::Reading,
+            Activity::Read,
+            Activity::Editing,
+            Activity::Saved
+        ]
+    );
+    assert_eq!(
+        persisted,
+        "#+TITLE: Synthetic\n* TODO Buy synthetic bolts\n* TODO Existing\n"
+    );
+    assert!(web.transport.calls.is_empty());
+    let requests = server.await.unwrap();
+    assert_eq!(
+        tool_output(&requests[2], "synthetic-edit"),
+        json!({"saved":true})
+    );
+    assert!(requests[1]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|tool| !tool["name"].as_str().unwrap().starts_with("web_")));
+}
+
 #[tokio::test]
 async fn shared_rate_diagnostics_follow_tool_completion_even_when_fallback_succeeds() {
     struct Limited(EvidenceTransport);

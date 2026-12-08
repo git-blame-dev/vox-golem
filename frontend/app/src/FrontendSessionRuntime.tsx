@@ -1577,7 +1577,8 @@ function useFrontendSessionRuntime(session: SessionAuthority) {
         setPromptActivity({ text: `Reasoning: ${event.text}`, compact: true })
       }
       const waitingStatus = event.kind === 'status' ? event.message : event.kind === 'tool' ? event.detail : undefined
-      if (waitingStatus !== undefined && /^(Searching|Reading|Fallback|Partial)\b/u.test(waitingStatus)) {
+      const isLocalFile = event.kind === 'tool' && event.tool === 'local_file'
+      if (waitingStatus !== undefined && (isLocalFile || /^(Searching|Reading|Fallback|Partial|Editing file|File read|File saved|Access denied|File operation failed|File recovery required)\b/u.test(waitingStatus))) {
         active.thinkingStatus = waitingStatus
         setMessages((current) => current.map((message) => message.id === active.assistantId && message.content.trim().length === 0
           ? { ...message, thinkingStatus: waitingStatus } : message))
@@ -1586,7 +1587,7 @@ function useFrontendSessionRuntime(session: SessionAuthority) {
         setPromptActivity({ text: event.message, compact: true })
       }
       if (event.kind === 'tool') {
-        setPromptActivity({ text: `${event.tool}: ${event.status}${event.detail ? ` - ${event.detail}` : ''}`, compact: event.status !== 'error' })
+        setPromptActivity({ text: isLocalFile ? event.detail : `${event.tool}: ${event.status}${event.detail ? ` - ${event.detail}` : ''}`, compact: event.status !== 'error' })
       }
       if (event.kind === 'error') {
         active.error = event.message
@@ -1899,7 +1900,7 @@ function useFrontendSessionRuntime(session: SessionAuthority) {
               ? result.outcome === 'completed'
                 ? 'The completed response could not be synchronized. Try again.'
                 : result.errorMessage ?? active.error ?? 'The response could not be completed. Try again.'
-              : 'The response was cancelled.',
+              : result.fileSaved === true ? 'The file was saved before the response was cancelled.' : 'The response was cancelled.',
         })
       } else if (terminalText.trim().length === 0) {
         if (reconciledTurn === undefined) setMessages((current) => current.filter((message) => message.id !== active.assistantId))

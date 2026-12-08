@@ -183,6 +183,7 @@ async fn actual_desktop_web_off_trims_escaped_history_and_streams_using_the_owne
         tokio::time::Instant::now(),
         &prompt,
         false,
+        None,
         voxgolem_core::conversation::SessionId(1),
         PromptCancellation {
             active_generation: control.generation,

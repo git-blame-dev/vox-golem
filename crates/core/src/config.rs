@@ -285,6 +285,7 @@ struct RawTelemetryConfig {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeConfig {
     pub web_enabled: bool,
+    pub file_tools: FileToolsConfig,
     pub wake_word_model_path: PathBuf,
     pub parakeet_model_dir: PathBuf,
     pub silero_vad_model: PathBuf,
@@ -300,6 +301,24 @@ pub struct RuntimeConfig {
     pub custom_openai: Option<CustomOpenAiConfig>,
     pub completion: Option<CompletionConfig>,
     pub capability_issues: Vec<CapabilityConfigIssue>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileToolsConfig {
+    #[serde(default)]
+    pub grants: std::collections::BTreeMap<String, FileGrant>,
+    pub instructions_file: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileGrant {
+    pub path: PathBuf,
+    #[serde(default)]
+    pub directory: bool,
+    #[serde(default)]
+    pub writable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -710,6 +729,26 @@ pub fn load_runtime_config(path_override: Option<&Path>) -> Result<RuntimeConfig
     }
 
     let mut capability_issues = Vec::new();
+    // Keep grants in a separate file so earlier app versions can still read config.toml.
+    let file_tools = match fs::read_to_string(config_dir.join("file-tools.toml")) {
+        Ok(contents) => toml::from_str(&contents).unwrap_or_else(|_| {
+            capability_issues.push(CapabilityConfigIssue {
+                capability: "file_tools",
+                reason: "invalid file-tools.toml".into(),
+            });
+            FileToolsConfig::default()
+        }),
+        Err(error) => {
+            if error.kind() != ErrorKind::NotFound {
+                capability_issues.push(CapabilityConfigIssue {
+                    capability: "file_tools",
+                    reason: "unable to read file-tools.toml".into(),
+                });
+            }
+            FileToolsConfig::default()
+        }
+    };
+
     record_path_issue(
         &mut capability_issues,
         "wake_word",
@@ -936,6 +975,7 @@ pub fn load_runtime_config(path_override: Option<&Path>) -> Result<RuntimeConfig
                     });
                     return Ok(RuntimeConfig {
                         web_enabled: raw_config.web_enabled,
+                        file_tools,
                         wake_word_model_path,
                         parakeet_model_dir,
                         silero_vad_model,
@@ -971,6 +1011,7 @@ pub fn load_runtime_config(path_override: Option<&Path>) -> Result<RuntimeConfig
                     });
                     return Ok(RuntimeConfig {
                         web_enabled: raw_config.web_enabled,
+                        file_tools,
                         wake_word_model_path,
                         parakeet_model_dir,
                         silero_vad_model,
@@ -1013,6 +1054,7 @@ pub fn load_runtime_config(path_override: Option<&Path>) -> Result<RuntimeConfig
 
     Ok(RuntimeConfig {
         web_enabled: raw_config.web_enabled,
+        file_tools,
         wake_word_model_path,
         parakeet_model_dir,
         silero_vad_model,
@@ -1073,6 +1115,7 @@ fn default_runtime_config(config_dir: &Path, config_reason: Option<String>) -> R
             backup_count: DEFAULT_TELEMETRY_BACKUP_COUNT,
         },
         response_backend: ResponseBackendConfig::Unconfigured,
+        file_tools: FileToolsConfig::default(),
         opencode: None,
         llama_cpp: None,
         custom_openai: None,
@@ -1641,6 +1684,36 @@ mod tests {
             .expect("example config should include llama_cpp settings");
         assert_eq!(llama.host, "127.0.0.1");
         assert_eq!(llama.port, 11_435);
+    }
+
+    #[test]
+    fn loads_scoped_grants_from_a_separate_optional_file() {
+        let temp = TempDir::new();
+        let config_path = temp.path().join("config.toml");
+        let grants_path = temp.path().join("file-tools.toml");
+        fs::write(&config_path, "web_enabled = false\n").unwrap();
+        assert!(load_runtime_config(Some(&config_path))
+            .unwrap()
+            .file_tools
+            .grants
+            .is_empty());
+        fs::write(
+            &grants_path,
+            "[grants.inbox]\npath = \"~/Synthetic/inbox.org\"\nwritable = true\n",
+        )
+        .unwrap();
+        let config = load_runtime_config(Some(&config_path)).unwrap();
+        assert!(!config.web_enabled);
+        assert!(config.file_tools.grants["inbox"].writable);
+        assert!(!config.file_tools.grants["inbox"].directory);
+        fs::write(grants_path, "invalid").unwrap();
+        let config = load_runtime_config(Some(&config_path)).unwrap();
+        assert!(!config.web_enabled);
+        assert!(config.file_tools.grants.is_empty());
+        assert!(config
+            .capability_issues
+            .iter()
+            .any(|issue| issue.capability == "file_tools"));
     }
 
     #[test]

@@ -2,6 +2,7 @@ package dev.gitblame.voxgolem.assistant.runtime
 
 import java.util.concurrent.Executor
 import dev.gitblame.voxgolem.assistant.AssistantTiming
+import dev.gitblame.voxgolem.assistant.AssistantTiming.Operation
 import dev.gitblame.voxgolem.assistant.AssistantTiming.Stage
 
 interface AssistantRequestListener {
@@ -9,6 +10,7 @@ interface AssistantRequestListener {
     fun onStatus(requestId: String, status: String) {}
     fun onOutcome(requestId: String, outcomeJson: String)
     fun onRetired(requestId: String) {}
+    fun onFileSaved(requestId: String) {}
     fun onFirstText(requestId: String, milliseconds: Long) {}
     fun onRequestDispatched(requestId: String) {}
 }
@@ -17,6 +19,7 @@ interface AssistantRequestListener {
 class AssistantRequestWorker(
     private val executor: Executor,
     private val native: ProviderNativeCalls = AssistantProviderNative,
+    private val openFolder: ((() -> Boolean) -> AssistantTextFolder?)? = null,
 ) : AutoCloseable {
     companion object { internal const val MAX_CALLBACK_BYTES = 256 * 1024 }
     private class Request(val id: String) {
@@ -54,7 +57,12 @@ class AssistantRequestWorker(
                     val admitted = synchronized(lock) { active === request && !request.cancelled }
                     if (!admitted) return@execute
                     timing?.mark(Stage.WORKER_STARTED)
+                    val fileAccess = lazy { openFolder?.invoke {
+                        synchronized(lock) { active === request && !request.cancelled && !request.returned }
+                    } }
+                    var fileTiming: AssistantTiming? = null
                     val callback = object : ProviderDeltaCallback {
+                        override fun textFolder(): AssistantTextFolder? = fileAccess.value
                         override fun onRequestDispatched() = synchronized(lock) {
                             if (active !== request || request.returned || request.cancelled || request.dispatchMeasured) return@synchronized
                             request.dispatchMeasured = true
@@ -86,6 +94,25 @@ class AssistantRequestWorker(
                             if (active !== request || request.returned || request.cancelled) return@synchronized
                             check(AssistantToolStatuses.isValidStatus(status)) { "Invalid native tool status" }
                             check(++request.deliveredStatuses <= AssistantToolStatuses.MAX_STATUS_EVENTS) { "Native status exceeds callback budget" }
+                            if (timing?.enabled == true) {
+                                when (status) {
+                                    "Reading file", "Editing file" -> {
+                                        fileTiming?.finish(Stage.FAILED)
+                                        fileTiming = timing.fork(
+                                            if (status == "Reading file") Operation.FILE_READ else Operation.FILE_EDIT,
+                                        )
+                                    }
+                                    "File read", "File saved" -> {
+                                        fileTiming?.finish(Stage.SETTLED)
+                                        fileTiming = null
+                                        if (status == "File saved") timing.mark(Stage.FILE_SAVED)
+                                    }
+                                    "Access denied", "File operation failed", "File recovery required" -> {
+                                        fileTiming?.finish(Stage.FAILED)
+                                        fileTiming = null
+                                    }
+                                }
+                            }
                             listener.onStatus(request.id, status)
                         }
                     }
@@ -94,6 +121,10 @@ class AssistantRequestWorker(
                     } catch (_: RuntimeException) {
                         """{"status":"error","code":"internal_error"}"""
                     }
+                    synchronized(lock) {
+                        fileTiming?.finish(if (request.cancelled) Stage.CANCELLED else Stage.FAILED)
+                    }
+                    if (fileAccess.isInitialized() && fileAccess.value?.saved == true) listener.onFileSaved(request.id)
                     // Shared Rust may have rotated a phone-owned refresh token during this request.
                     // Only enqueue a bounded peer-sync hint; never wait on GMS on the provider path.
                     dev.gitblame.voxgolem.assistant.replication.ChatGptAccessSync.changed()

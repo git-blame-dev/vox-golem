@@ -3,6 +3,24 @@ use tauri::{AppHandle, Runtime};
 use tauri_plugin_assistant::StructuredPluginInvokeError;
 
 #[tauri::command]
+async fn local_file_settings<R: Runtime>(
+    app: AppHandle<R>,
+    clear: Option<bool>,
+    export_recovery: Option<bool>,
+) -> Result<Value, StructuredPluginInvokeError> {
+    let args =
+        json!({"clear":clear.unwrap_or(false),"exportRecovery":export_recovery.unwrap_or(false)});
+    tauri_plugin_assistant::forward(app, "local_file_settings", args).await
+}
+
+#[tauri::command]
+async fn pick_local_folder<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Value, StructuredPluginInvokeError> {
+    tauri_plugin_assistant::forward(app, "pick_local_folder", json!({})).await
+}
+
+#[tauri::command]
 async fn get_app_snapshot<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Value, StructuredPluginInvokeError> {
@@ -206,6 +224,8 @@ pub fn run() {
         .plugin(tauri_plugin_assistant::init())
         .invoke_handler(tauri::generate_handler![
             get_app_snapshot,
+            local_file_settings,
+            pick_local_folder,
             report_startup_stage,
             submit_prompt,
             cancel_prompt,

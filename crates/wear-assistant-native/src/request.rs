@@ -17,6 +17,8 @@ const MAX_TEXT_BYTES: usize = 256 * 1024;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WireRequest {
     request_id: String,
+    #[serde(default)]
+    previous_request_id: Option<String>,
     #[serde(default = "default_model")]
     model: String,
     messages: Vec<WireMessage>,
@@ -67,6 +69,7 @@ fn default_web_enabled() -> bool {
 
 pub(crate) struct Request {
     pub request_id: String,
+    pub previous_request_id: Option<String>,
     pub model: CustomOpenAiModel,
     pub prompt: CustomOpenAiPrompt,
     pub instructions: String,
@@ -89,6 +92,10 @@ pub(crate) fn parse(input: &str) -> Result<Request, ErrorCode> {
     let mut wire: WireRequest =
         serde_json::from_str(input).map_err(|_| ErrorCode::InvalidRequest)?;
     if !valid_request_id(&wire.request_id)
+        || wire
+            .previous_request_id
+            .as_ref()
+            .is_some_and(|id| !valid_request_id(id) || id == &wire.request_id)
         || wire
             .external_session_id
             .as_ref()
@@ -155,6 +162,7 @@ pub(crate) fn parse(input: &str) -> Result<Request, ErrorCode> {
             history,
         },
         request_id: wire.request_id,
+        previous_request_id: wire.previous_request_id,
         model,
         instructions: wire.instructions,
         web_enabled: wire.web_enabled,

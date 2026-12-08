@@ -10,10 +10,12 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import androidx.activity.result.ActivityResult
 import android.webkit.WebView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.Permission
 import app.tauri.annotation.PermissionCallback
@@ -27,6 +29,7 @@ import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.lang.ref.WeakReference
+import dev.gitblame.voxgolem.assistant.runtime.AssistantFiles
 import dev.gitblame.voxgolem.assistant.runtime.AssistantRuntime
 import dev.gitblame.voxgolem.assistant.runtime.ChatGptAuth
 import dev.gitblame.voxgolem.assistant.AssistantDraftBudget
@@ -49,11 +52,16 @@ class VoiceArgs {
     lateinit var updates: Channel
 }
 
+private val localFileSettingsWorker by lazy {
+    java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "assistant-file-settings") }
+}
+
 @TauriPlugin(permissions = [Permission(alias = "assistantMic", strings = [Manifest.permission.RECORD_AUDIO])])
 class AssistantPlugin(private val activity: Activity) : Plugin(activity) {
     internal constructor(activity: Activity, speech: PhoneSpeechSession) : this(activity) { suppliedSpeech = speech }
     internal constructor(activity: Activity, binding: PhoneActivityBinding) : this(activity) { suppliedBinding = binding }
     private val lock = Any()
+    private val fileSettingsWorker get() = localFileSettingsWorker
     private var request: String? = null
     private var suppliedBinding: PhoneActivityBinding? = null
     private val activityBinding by lazy { suppliedBinding ?: PhoneActivityBindings.get(activity) }
@@ -173,6 +181,71 @@ class AssistantPlugin(private val activity: Activity) : Plugin(activity) {
         activity.runOnUiThread {
             if (!activity.isFinishing && !activity.isDestroyed) {
                 uiThemePublication.publish(theme, preferences)
+            }
+        }
+    }
+
+    private val localFiles by lazy { AssistantFiles(activity.applicationContext) }
+
+    private fun fileSettingsValue() = JSObject()
+        .put("selected", localFiles.selected())
+        .put("agentsFound", localFiles.agentsFound())
+        .put("recoveryPending", localFiles.recoveryPending())
+
+    @Command fun local_file_settings(invoke: Invoke) {
+        val args = JSONObject(invoke.getRawArgs())
+        if (args.optBoolean("exportRecovery")) {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain")
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_TITLE, "VoxGolem recovered text.txt")
+            activity.runOnUiThread { startActivityForResult(invoke, intent, "fileRecoveryResult") }
+            return
+        }
+        fileSettingsWorker.execute {
+            try {
+                if (args.optBoolean("clear")) localFiles.clear()
+                invoke.resolve(fileSettingsValue())
+            } catch (_: Exception) {
+                invoke.reject("Could not update local file access.")
+            }
+        }
+    }
+
+    @ActivityCallback
+    private fun fileRecoveryResult(invoke: Invoke, result: ActivityResult) {
+        fileSettingsWorker.execute {
+            try {
+                val uri = result.data?.data
+                if (result.resultCode == Activity.RESULT_OK && uri != null) localFiles.exportRecovery(uri)
+                invoke.resolve(fileSettingsValue())
+            } catch (_: Exception) {
+                invoke.reject("Could not export the original file.")
+            }
+        }
+    }
+
+    @Command fun pick_local_folder(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        activity.runOnUiThread { startActivityForResult(invoke, intent, "localFolderResult") }
+    }
+
+    @ActivityCallback
+    private fun localFolderResult(invoke: Invoke, result: ActivityResult) {
+        val data = result.data
+        val uri = data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            fileSettingsWorker.execute { invoke.resolve(fileSettingsValue()) }
+            return
+        }
+        fileSettingsWorker.execute {
+            try {
+                localFiles.select(uri, data.flags)
+                invoke.resolve(fileSettingsValue())
+            } catch (_: Exception) {
+                invoke.reject("Choose a local folder with read and write access.")
             }
         }
     }

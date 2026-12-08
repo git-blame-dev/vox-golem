@@ -47,6 +47,24 @@ afterEach(() => {
 })
 
 describe('Android App lifecycle', () => {
+  it('opens persisted folder access from Tools in Settings', async () => {
+    window.__TAURI_INTERNALS__ = { invoke: async (command) => {
+      if (command === 'get_app_snapshot') return appSnapshot()
+      if (command === 'local_file_settings') return { selected: true, agentsFound: true, recoveryPending: false }
+      return null
+    } }
+    container = document.createElement('div'); document.body.append(container); root = createRoot(container)
+    await act(async () => { root?.render(<App />) })
+    await act(async () => { container!.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click() })
+    expect(container.querySelector('[data-settings-page="files"]')?.closest('section')?.textContent).toContain('Tools')
+    await navigateSettings(container, 'models')
+    expect(container.querySelector('[role="dialog"]')?.textContent).not.toContain('Folder access')
+    await backToSettings(container)
+    await navigateSettings(container, 'files')
+    expect(container.querySelector('[role="dialog"] h2')?.textContent).toBe('Local files')
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('Found in the approved folder')
+    expect(container.querySelector('[role="dialog"] textarea')).toBeNull()
+  })
   it('blocks automatic voice-shortcut fresh-context preparation while unsaved output exists without invoking discard or generic reset', async () => {
     const invoke = vi.fn(async (command: string) => command === 'get_app_snapshot' ? appSnapshot() : null)
     window.__TAURI_INTERNALS__ = { invoke }

@@ -4938,6 +4938,8 @@ struct PromptFinalPayload {
     runtime_phase: RuntimePhasePayload,
     #[serde(flatten)]
     outcome: voxgolem_core::ipc::PromptOutcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_saved: Option<bool>,
 }
 
 fn preparation_failure_payload(
@@ -4947,6 +4949,7 @@ fn preparation_failure_payload(
 ) -> Result<PromptFinalPayload, String> {
     match error {
         PreparationError::Cancelled => Ok(PromptFinalPayload {
+            file_saved: None,
             request_id: request_id.to_owned(),
             runtime_phase: runtime_phase?,
             outcome: voxgolem_core::ipc::PromptOutcome::Cancelled,
@@ -4963,6 +4966,7 @@ fn settled_prompt_payload(
     let outcome = take_once(&control.terminal_payload)
         .ok_or_else(|| String::from("terminal result unavailable"))?;
     Ok(PromptFinalPayload {
+        file_saved: None,
         request_id: request_id.into(),
         runtime_phase,
         outcome,
@@ -6483,6 +6487,19 @@ impl DesktopStageDispatcher<'_> {
             .map_err(String::from)?;
         }
         let native_search = search_runtime::native_search_eligible(&assistant_request.preferences);
+        let file_turn = if native_search
+            && !assistant_request.preferences.deep_enabled
+            && !assistant_request.preferences.review_enabled
+        {
+            app_state.runtime_config.as_ref().and_then(|config| {
+                voxgolem_platform::file_tools::FileTurn::from_config(
+                    &config.file_tools,
+                    &app_state.conversation.search.files,
+                )
+            })
+        } else {
+            None
+        };
         let is_opencode = opencode_client.is_some();
         if assistant_request.preferences.deep_enabled {
             if let Err(error) =
@@ -6727,6 +6744,7 @@ impl DesktopStageDispatcher<'_> {
                     control: &active_prompt_control,
                 },
                 deep_task,
+                file_turn,
             )
             .await;
         }
@@ -7194,6 +7212,7 @@ impl DesktopStageDispatcher<'_> {
         }
         if outcome == "cancelled" {
             Ok(PromptFinalPayload {
+                file_saved: None,
                 request_id,
                 runtime_phase: phase,
                 outcome: voxgolem_core::ipc::PromptOutcome::Cancelled,
@@ -7204,6 +7223,7 @@ impl DesktopStageDispatcher<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn submit_custom_prompt(
     request_id: &str,
     prompt: &str,
@@ -7212,6 +7232,7 @@ async fn submit_custom_prompt(
     app_state: &AppState,
     cancellation: PromptCancellation<'_>,
     mut deep_task: Option<DeepTask>,
+    file_turn: Option<voxgolem_platform::file_tools::FileTurn>,
 ) -> Result<PromptFinalPayload, String> {
     #[cfg(feature = "app-benchmark")]
     app_benchmark::mark("custom_provider_started");
@@ -7293,7 +7314,7 @@ async fn submit_custom_prompt(
     let mut expected_auth_revision = None;
     let response = tokio::select! {
         biased;
-        _ = cancellation_receiver.changed() => {
+        _ = cancellation_receiver.changed(), if file_turn.is_none() => {
             return finish_cancelled_prompt(
                 app,
                 app_state,
@@ -7310,6 +7331,7 @@ async fn submit_custom_prompt(
                     started,
                     &provider_prompt,
                     assistant_request.web_enabled,
+                    file_turn.as_ref(),
                     assistant_request.generation.session_id,
                     cancellation,
                     |event| emit_prompt_event_controlled(
@@ -7334,19 +7356,34 @@ async fn submit_custom_prompt(
             }
         } => response,
     };
-    if cancellation.cancelled.load(Ordering::SeqCst) {
-        return finish_cancelled_prompt(
+    let attach_file_receipt = |mut result: PromptFinalPayload| {
+        result.file_saved = file_turn
+            .as_ref()
+            .is_some_and(|turn| turn.saved())
+            .then_some(true);
+        result
+    };
+    let finish_custom_cancelled = || {
+        finish_cancelled_prompt(
             app,
             app_state,
             request_id,
             assistant_request.generation,
             cancellation.control,
-        );
+        )
+        .map(attach_file_receipt)
+    };
+    if cancellation.cancelled.load(Ordering::SeqCst) {
+        return finish_custom_cancelled();
     }
     let (response, search_result) = match response {
         Ok(response) => response,
         Err(error) => {
-            let message = error.to_string();
+            let message = if file_turn.as_ref().is_some_and(|turn| turn.saved()) {
+                format!("File saved. The follow-up response failed: {error}")
+            } else {
+                error
+            };
             if let Err(publication) = emit_prompt_event_controlled(
                 app,
                 request_id,
@@ -7357,13 +7394,7 @@ async fn submit_custom_prompt(
             ) {
                 match publication {
                     PromptControlError::Cancelled => {
-                        return finish_cancelled_prompt(
-                            app,
-                            app_state,
-                            request_id,
-                            assistant_request.generation,
-                            cancellation.control,
-                        );
+                        return finish_custom_cancelled();
                     }
                     PromptControlError::Error(error) => return Err(error),
                 }
@@ -7411,7 +7442,8 @@ async fn submit_custom_prompt(
             assistant_request.generation,
             cancellation.control,
             String::from("Custom provider authentication changed during native search"),
-        );
+        )
+        .map(attach_file_receipt);
     }
     if let Some(first_text_at) = response.timings.first_text_at {
         if emit_prompt_event_controlled(
@@ -7428,13 +7460,7 @@ async fn submit_custom_prompt(
         {
             cancellation.cancelled.store(true, Ordering::SeqCst);
             cancellation.signal.send_replace(true);
-            return finish_cancelled_prompt(
-                app,
-                app_state,
-                request_id,
-                assistant_request.generation,
-                cancellation.control,
-            );
+            return finish_custom_cancelled();
         }
     }
     if let Some(result) = search_result.as_ref() {
@@ -7489,13 +7515,7 @@ async fn submit_custom_prompt(
     stages.search_result = search_result.as_ref();
     if let Err(error) = resolve_enabled_agents(stages, instant_result).await {
         if matches!(error, PromptControlError::Cancelled) {
-            return finish_cancelled_prompt(
-                app,
-                app_state,
-                request_id,
-                assistant_request.generation,
-                cancellation.control,
-            );
+            return finish_custom_cancelled();
         }
         return fail_started_prompt(
             app,
@@ -7504,16 +7524,11 @@ async fn submit_custom_prompt(
             assistant_request.generation,
             cancellation.control,
             error.into_message(),
-        );
+        )
+        .map(attach_file_receipt);
     }
     if cancellation.cancelled.load(Ordering::SeqCst) {
-        return finish_cancelled_prompt(
-            app,
-            app_state,
-            request_id,
-            assistant_request.generation,
-            cancellation.control,
-        );
+        return finish_custom_cancelled();
     }
     if native_search && expected_auth_revision != client.auth_revision() {
         return fail_started_prompt(
@@ -7523,7 +7538,8 @@ async fn submit_custom_prompt(
             assistant_request.generation,
             cancellation.control,
             String::from("Custom provider authentication changed before search settlement"),
-        );
+        )
+        .map(attach_file_receipt);
     }
     if commit_assistant_request_worker(
         app,
@@ -7535,13 +7551,7 @@ async fn submit_custom_prompt(
     .await?
         == CommitAssistantResult::Cancelled
     {
-        return finish_cancelled_prompt(
-            app,
-            app_state,
-            request_id,
-            assistant_request.generation,
-            cancellation.control,
-        );
+        return finish_custom_cancelled();
     }
     let runtime_phase = current_runtime_phase(&app_state.voice_pipeline_state)?;
     let _ = emit_terminal_prompt_event_controlled(
@@ -7551,7 +7561,7 @@ async fn submit_custom_prompt(
             runtime_phase: runtime_phase.clone(),
         },
     );
-    settled_prompt_payload(request_id, runtime_phase, cancellation.control)
+    settled_prompt_payload(request_id, runtime_phase, cancellation.control).map(attach_file_receipt)
 }
 
 fn fail_started_prompt(
@@ -7632,6 +7642,7 @@ fn finish_cancelled_prompt(
         Err(PromptControlError::Error(error)) => return Err(error),
     }
     Ok(PromptFinalPayload {
+        file_saved: None,
         request_id: request_id.to_string(),
         runtime_phase,
         outcome: voxgolem_core::ipc::PromptOutcome::Cancelled,
@@ -13068,8 +13079,18 @@ fn initialize_app_state(init: AppStateInit) -> AppState {
             "OpenCode startup is pending",
         );
     }
+    let conversation = DesktopConversationRuntime::new(init.lifecycle_gate, init.assistant_policy);
+    if let Some(config) = init
+        .runtime_config
+        .as_ref()
+        .filter(|config| !config.file_tools.grants.is_empty())
+    {
+        let files = conversation.search.files.clone();
+        let config = config.file_tools.clone();
+        tauri::async_runtime::spawn_blocking(move || files.bind_roots(&config));
+    }
     AppState {
-        conversation: DesktopConversationRuntime::new(init.lifecycle_gate, init.assistant_policy),
+        conversation,
         network_preferences: Arc::new(Mutex::new(network_preferences)),
         startup_state: init.startup_state,
         runtime_config: init.runtime_config,
@@ -16553,6 +16574,7 @@ mod tests {
         let fast_model = root.join("fast.gguf");
         let quality_model = root.join("quality.gguf");
         state.runtime_config = Some(voxgolem_core::config::RuntimeConfig {
+            file_tools: Default::default(),
             web_enabled: true,
             wake_word_model_path: root.join("wake.onnx"),
             parakeet_model_dir: root.join("parakeet"),

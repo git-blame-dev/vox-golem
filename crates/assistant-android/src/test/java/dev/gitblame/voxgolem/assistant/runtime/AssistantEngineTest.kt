@@ -1210,6 +1210,8 @@ class AssistantEngineTest {
         assertEquals(first.getString("externalSessionId"), second.getString("externalSessionId"))
         java.util.UUID.fromString(first.getString("externalSessionId"))
         assertFalse(first.has("conversationId"))
+        assertFalse(first.has("previousRequestId"))
+        assertEquals(first.getString("requestId"), second.getString("previousRequestId"))
         assertNotEquals(first.getString("requestId"), second.getString("requestId"))
         engine.setWebEnabled(false); io.drain()
         engine.reset(); io.drain()

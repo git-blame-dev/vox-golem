@@ -19,6 +19,7 @@ use voxgolem_platform::search_control::Cancellation;
 use voxgolem_platform::web::{McpTransport, WebService};
 
 pub(super) struct DesktopSearchState {
+    pub(super) files: voxgolem_platform::file_tools::FileTools,
     nonce: String,
     clients: CustomOpenAiClientPool,
     service: std::sync::Arc<tokio::sync::Mutex<WebService<McpTransport>>>,
@@ -63,6 +64,7 @@ impl DesktopSearchState {
     }
     fn new(nonce: String) -> Self {
         Self {
+            files: Default::default(),
             nonce,
             clients: CustomOpenAiClientPool::default(),
             service: std::sync::Arc::new(tokio::sync::Mutex::new(WebService::new(
@@ -141,6 +143,7 @@ pub(super) async fn run_custom(
     started: tokio::time::Instant,
     prompt: &CustomOpenAiPrompt,
     web_enabled: bool,
+    file_turn: Option<&voxgolem_platform::file_tools::FileTurn>,
     session: SessionId,
     cancellation: PromptCancellation<'_>,
     mut publish: impl FnMut(PromptExecutionEventPayload) -> Result<(), ()>,
@@ -167,40 +170,56 @@ pub(super) async fn run_custom(
     let conversation_key = state.conversation_key(session);
     let mut auth_revision = None;
     let adapter_elapsed = started.elapsed();
-    let mut result = tokio::time::timeout_at(
-        deadline,
-        run_with_client_events(
+    let context = RunContext {
+        conversation_id: &conversation_key,
+        instructions: voxgolem_core::response_style::PLAIN_TEXT_POLICY,
+        web_enabled,
+    };
+    let on_event = |event: RunEvent<'_>| {
+        #[cfg(all(feature = "app-benchmark", not(test)))]
+        super::app_benchmark::model_event(&event);
+        for event in project_event(event, &mut auth_revision) {
+            if publish(event).is_err() {
+                cancel.cancel();
+                cancellation
+                    .cancelled
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                cancellation.signal.send_replace(true);
+                return Err(());
+            }
+        }
+        Ok(())
+    };
+    let mut result = if let Some(file_turn) = file_turn {
+        // The platform loop owns this deadline. Let an admitted file mutation settle
+        // so its receipt survives cancellation of the remaining provider work.
+        voxgolem_platform::search::run_with_file_events(
             &request_client,
             prompt,
-            RunContext {
-                conversation_id: &conversation_key,
-                instructions: voxgolem_core::response_style::PLAIN_TEXT_POLICY,
-                web_enabled,
-            },
+            context,
             &mut service,
             &cancel,
-            |event| {
-                #[cfg(all(feature = "app-benchmark", not(test)))]
-                super::app_benchmark::model_event(&event);
-                let events = project_event(event, &mut auth_revision);
-                for event in events {
-                    if publish(event).is_err() {
-                        cancel.cancel();
-                        cancellation
-                            .cancelled
-                            .store(true, std::sync::atomic::Ordering::SeqCst);
-                        cancellation.signal.send_replace(true);
-                        return Err(());
-                    }
-                }
-                Ok(())
-            },
-        ),
-    )
-    .await
-    .map_err(|_| {
-        RunError::Provider(voxgolem_platform::custom_openai::CustomOpenAiError::Timeout)
-    })??;
+            on_event,
+            file_turn,
+        )
+        .await?
+    } else {
+        tokio::time::timeout_at(
+            deadline,
+            run_with_client_events(
+                &request_client,
+                prompt,
+                context,
+                &mut service,
+                &cancel,
+                on_event,
+            ),
+        )
+        .await
+        .map_err(|_| {
+            RunError::Provider(voxgolem_platform::custom_openai::CustomOpenAiError::Timeout)
+        })??
+    };
     #[cfg(all(feature = "app-benchmark", not(test)))]
     {
         super::app_benchmark::finish_model_word();
@@ -221,6 +240,19 @@ fn project_event(
     auth_revision: &mut Option<CustomOpenAiAuthRevision>,
 ) -> Vec<PromptExecutionEventPayload> {
     match event {
+        RunEvent::File(activity) => {
+            use voxgolem_platform::search::Activity;
+            vec![PromptExecutionEventPayload::Tool {
+                tool: "local_file".into(),
+                status: match activity {
+                    Activity::Reading | Activity::Editing => "running",
+                    Activity::Read | Activity::Saved => "completed",
+                    Activity::Denied | Activity::RecoveryRequired | Activity::Failed => "error",
+                }
+                .into(),
+                detail: activity.label().into(),
+            }]
+        }
         RunEvent::RateLimit { info } => vec![PromptExecutionEventPayload::Status {
             message: info.status(),
         }],
@@ -493,6 +525,7 @@ mod tests {
                 tokio::time::Instant::now(),
                 &prompt,
                 true,
+                None,
                 SessionId(1),
                 PromptCancellation {
                     active_generation: control.generation,
@@ -530,6 +563,7 @@ mod tests {
                 history: vec![],
             },
             true,
+            None,
             SessionId(1),
             PromptCancellation {
                 active_generation: control.generation,

@@ -211,6 +211,7 @@ class AssistantStore(
         terminalStage: String,
         provenance: JSONObject,
         sources: JSONArray = JSONArray(),
+        toolOutcome: JSONObject? = null,
         commitAdmission: (() -> Boolean) -> Boolean = { it() },
     ): JSONObject = locked(AssistantDiagnosticJournal.StorageCall.COMPLETE) {
         val body = measure("kotlin_request_encode") {
@@ -226,7 +227,9 @@ class AssistantStore(
         var result: JSONObject? = null
         val admitted = commitAdmission {
             beforeCommit?.invoke()
-            result = call("complete", JSONObject().put("completion", body)) as JSONObject
+            val command = JSONObject().put("completion", body)
+            toolOutcome?.let { command.put("tool_outcome", it) }
+            result = call("complete", command) as JSONObject
             true
         }
         if (!admitted) throw AssistantRevisionBusyException()

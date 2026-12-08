@@ -9,6 +9,7 @@ import { UI_TEXT_SIZE_LABELS, UI_TEXT_SIZE_PERCENTAGES, localInstantCanRetry, sa
 import type { SessionViewProps } from '../sessionPolicy'
 import { ChatGptAuth } from './ChatGptAuth'
 import { InstantModelSelect } from './InstantModelSelect'
+import { LocalFileSettings } from './LocalFileSettings'
 import { SpeechSettings } from './SpeechSettings'
 import { UpdateSettings } from './UpdateSettings'
 import { WakeClipSettings } from './WakeClipSettings'
@@ -58,10 +59,14 @@ export const SessionSettings = memo(function SessionSettings({ session, view }: 
             {link('models', selectedInstantOption?.label ?? 'Choose a model')}
             {link('account', !isBrowserPreviewRuntime() && startupState.kind === 'ready' && !assistantCapabilities.custom ? `Custom connection: ${customFailure?.reason ?? 'unavailable'}` : 'Sign-in and connection status')}
             {link('voice', 'Voice input, spoken replies and language')}
-            {link('web', assistantSettings.webEnabled ? 'Allowed when the model needs it' : 'Off')}
+            {!isAndroidRuntime ? link('web', assistantSettings.webEnabled ? 'Allowed when the model needs it' : 'Off') : null}
             {link('updates', 'Update availability and automatic updates')}
             {!isAndroidRuntime ? link('advanced', 'Completion, speech diagnostics and saved clips') : null}
           </SettingSection>
+          {isAndroidRuntime ? <SettingSection title="Tools">
+            {link('web', assistantSettings.webEnabled ? 'Allowed when the model needs it' : 'Off')}
+            {link('files', 'Approved folder and synced AGENTS.md')}
+          </SettingSection> : null}
         </> : null}
         {page === 'text' ? <SettingSection title="Conversation text" description="Adjust the app text size live. Your device’s text scaling still applies.">
           <div className="settings-text-preview" aria-label="Text size preview"><h3>A clear view of your conversation</h3><p>This is how messages and replies will read at your chosen size.</p></div>
@@ -78,6 +83,7 @@ export const SessionSettings = memo(function SessionSettings({ session, view }: 
             fastMode={assistantSettings.fastMode} onFastModeChange={(fastMode) => patchAssistantSettings({ fastMode })} /></div>
           {selectedInstantRetryable && selectedInstantOption ? <Button aria-label="Retry local profile" disabled={instantControlsDisabled} onClick={() => void changeInstant(assistantSettings.instant)}>Retry local profile</Button> : null}
         </SettingSection> : null}
+        {page === 'files' && isAndroidRuntime ? <LocalFileSettings /> : null}
         {page === 'account' ? <SettingSection title="Connections">
           {!isBrowserPreviewRuntime() ? <ChatGptAuth onChanged={refreshChatGptAuth} /> : <SettingRow title="Account sign-in" description="Available in the packaged app." />}
           {startupState.kind === 'ready' && !assistantCapabilities.custom ? <SettingRow title="Custom connection" description={customFailure?.reason ?? 'Unavailable'} /> : null}
