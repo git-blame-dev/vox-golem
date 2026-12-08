@@ -152,11 +152,30 @@ pub struct ProviderMessage {
     #[serde(rename = "contentType", skip_serializing_if = "Option::is_none")]
     pub content_type: Option<&'static str>,
 }
+/// Local metadata about a checked, committed tool action. Kept out of replicated records.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ToolOutcome {
+    FileEdit {
+        path: String,
+        action: FileEditAction,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileEditAction {
+    Saved,
+    Undone,
+}
+
 #[derive(Serialize)]
 pub struct ProviderContext {
     #[serde(flatten)]
     pub selection: ContextSelection,
     pub provider_messages: Vec<ProviderMessage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent_tool_outcome: Option<ToolOutcome>,
 }
 /// Derived text only. Canonical records retain the plain answer and validated link metadata.
 pub fn provider_context(selection: ContextSelection) -> ProviderContext {
@@ -185,6 +204,7 @@ pub fn provider_context(selection: ContextSelection) -> ProviderContext {
     ProviderContext {
         selection,
         provider_messages: messages,
+        recent_tool_outcome: None,
     }
 }
 
@@ -227,6 +247,10 @@ impl Store {
         })?;
         let mut db = db;
         bootstrap(&mut db)?;
+        db.timed_execute_batch("CREATE TABLE IF NOT EXISTS history_tool_outcomes(
+            operation_key TEXT PRIMARY KEY REFERENCES history_records(operation_key) ON DELETE CASCADE,
+            payload TEXT NOT NULL
+        )")?;
         let tx = db.timed_transaction()?;
         identity(&tx)?;
         let core = load(&tx)?;
@@ -352,8 +376,24 @@ impl Store {
             strict_parent,
             true,
         )?;
+        let mut context = provider_context(prepared.context);
+        if let Some(parent) = &context.selection.parent {
+            let payload = self
+                .db
+                .timed_query_row(
+                    "SELECT payload FROM history_tool_outcomes WHERE operation_key=?",
+                    [key(parent)],
+                    |row| bounded_text(row, 0, 4096),
+                )
+                .optional()?;
+            context.recent_tool_outcome = payload
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|_| Error::Storage)?;
+        }
         Ok(PreparedRequestContext {
-            context: provider_context(prepared.context),
+            context,
             request: request.ok_or(Error::Storage)?,
         })
     }
@@ -601,8 +641,18 @@ impl Store {
     /// Trusted thin adapters may supply the same immutable pinned body directly, avoiding
     /// an extra hash/record JNI round-trip. Only the shared codec/reducer validate it.
     pub fn complete_body(&mut self, body: OperationBody) -> Result<CompletedTurn> {
-        self.complete_body_with_authority(
+        self.complete_body_with_tool_outcome(body, None)
+    }
+
+    pub fn complete_body_with_tool_outcome(
+        &mut self,
+        body: OperationBody,
+        tool_outcome: Option<ToolOutcome>,
+    ) -> Result<CompletedTurn> {
+        self.complete_body_guarded(
             body,
+            false,
+            tool_outcome,
             || ((), CompletionDecision::Authorized),
             |_, attempt| match attempt {
                 CompletionAttempt::Finished(result) => result,
@@ -621,7 +671,7 @@ impl Store {
         acquire: impl FnOnce() -> (G, CompletionDecision),
         finish: impl FnOnce(&mut G, CompletionAttempt) -> R,
     ) -> R {
-        self.complete_body_guarded(body, false, acquire, finish)
+        self.complete_body_guarded(body, false, None, acquire, finish)
     }
 
     /// Desktop local completion also advances its still-matching selected parent,
@@ -633,17 +683,24 @@ impl Store {
         acquire: impl FnOnce() -> (G, CompletionDecision),
         finish: impl FnOnce(&mut G, CompletionAttempt) -> R,
     ) -> R {
-        self.complete_body_guarded(body, true, acquire, finish)
+        self.complete_body_guarded(body, true, None, acquire, finish)
     }
 
     fn complete_body_guarded<G, R>(
         &mut self,
         body: OperationBody,
         advance_selection: bool,
+        tool_outcome: Option<ToolOutcome>,
         acquire: impl FnOnce() -> (G, CompletionDecision),
         finish: impl FnOnce(&mut G, CompletionAttempt) -> R,
     ) -> R {
-        let staged = Self::stage_completion(&mut self.db, &mut self.core, body, advance_selection);
+        let staged = Self::stage_completion(
+            &mut self.db,
+            &mut self.core,
+            body,
+            advance_selection,
+            tool_outcome,
+        );
         let (mut guard, decision) = acquire();
         let attempt = match decision {
             CompletionDecision::Cancelled => {
@@ -670,6 +727,7 @@ impl Store {
         core: &mut CoreStore,
         body: OperationBody,
         advance_selection: bool,
+        tool_outcome: Option<ToolOutcome>,
     ) -> Result<StagedCompletion<'a>> {
         if !matches!(body, OperationBody::TurnCompleted { .. }) {
             return Err(invalid("completion_body").into());
@@ -691,6 +749,25 @@ impl Store {
         )?;
         let saved = !outcome.suppressed.contains(&record.operation.id)
             && !outcome.quarantined.contains(&record.operation.id);
+        if let (true, Some(tool_outcome)) = (saved, tool_outcome) {
+            let ToolOutcome::FileEdit { path, .. } = &tool_outcome;
+            if path.len() > 1024
+                || path.contains([':', '\\'])
+                || path.chars().any(char::is_control)
+                || path
+                    .split('/')
+                    .any(|part| part.is_empty() || part.starts_with('.'))
+            {
+                return Err(invalid("tool_outcome_path").into());
+            }
+            tx.timed_execute(
+                "INSERT INTO history_tool_outcomes(operation_key,payload) VALUES(?,?)",
+                params![
+                    key(&record.operation.id),
+                    encode(&tool_outcome, 4096, "tool_outcome_bytes")?
+                ],
+            )?;
+        }
         if advance_selection && saved {
             if let OperationBody::TurnCompleted {
                 conversation,

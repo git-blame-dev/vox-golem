@@ -1231,6 +1231,66 @@ fn actual_sqlite_failure_after_record_writes_rolls_back_the_whole_revision_and_c
 }
 
 #[test]
+fn verified_tool_outcome_survives_reopen_on_its_branch_and_is_pruned_with_history() {
+    let fixture = Fixture::new();
+    let mut store = fixture.open();
+    let conversation = store
+        .create_conversation("Synthetic tool chat".into())
+        .unwrap()
+        .operation
+        .id;
+    let root = store.context(conversation.clone(), None, 4096).unwrap();
+    let saved = ToolOutcome::FileEdit {
+        path: "synthetic.org".into(),
+        action: FileEditAction::Saved,
+    };
+    let body = turn(&mut store, &root, "Synthetic verified edit")
+        .operation
+        .body;
+    let completed = store
+        .complete_body_with_tool_outcome(body, Some(saved.clone()))
+        .unwrap();
+    assert!(completed.saved);
+    assert!(!serde_json::to_string(&completed.record)
+        .unwrap()
+        .contains("synthetic.org"));
+    let sibling_body = turn(&mut store, &root, "Synthetic other branch")
+        .operation
+        .body;
+    let sibling = store
+        .complete_body(sibling_body)
+        .unwrap()
+        .record
+        .operation
+        .id;
+    drop(store);
+
+    let mut store = fixture.open();
+    for (head, expected) in [
+        (completed.record.operation.id, Some(saved)),
+        (sibling, None),
+    ] {
+        let selection = Selection {
+            conversation: Some(conversation.clone()),
+            selected_head: Some(head),
+        };
+        store.select(selection.clone()).unwrap();
+        let next = store
+            .prepare_request(selection, "What changed?", 4096, true)
+            .unwrap();
+        assert_eq!(next.context.recent_tool_outcome, expected);
+    }
+    store.delete_conversation(conversation).unwrap();
+    let remaining: u32 = store
+        .db
+        .query_row("SELECT COUNT(*) FROM history_tool_outcomes", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(remaining, 0);
+}
+
+#[test]
 fn prepare_fences_exact_local_owner_but_allows_unrelated_imports_and_never_replays_generation() {
     let fixture = Fixture::new();
     let mut store = fixture.open();

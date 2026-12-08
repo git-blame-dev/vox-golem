@@ -9,6 +9,8 @@ use voxgolem_platform::custom_openai::{CustomOpenAiError, CustomOpenAiResponse};
 pub(crate) enum Outcome {
     Complete {
         text: String,
+        #[serde(rename = "toolOutcome", skip_serializing_if = "Option::is_none")]
+        tool_outcome: Option<Box<voxgolem_conversation_store::ToolOutcome>>,
         sources: Vec<SourceLink>,
         #[serde(rename = "contentType")]
         content_type: &'static str,
@@ -55,6 +57,13 @@ impl Outcome {
             code,
             auth_revision: None,
         }
+    }
+
+    pub fn with_tool_outcome(mut self, result: voxgolem_conversation_store::ToolOutcome) -> Self {
+        if let Self::Complete { tool_outcome, .. } = &mut self {
+            *tool_outcome = Some(Box::new(result));
+        }
+        self
     }
 
     pub fn with_auth_revision(mut self, revision: Option<String>) -> Self {
@@ -148,6 +157,7 @@ impl Outcome {
                 };
                 Self::Complete {
                     text,
+                    tool_outcome: None,
                     sources,
                     content_type: response.content_type.as_str(),
                     returned_model: response.model,

@@ -182,7 +182,10 @@ object AssistantRuntime {
         }
         val router = router(application)
         val policyStorage = NativeAssistantPolicyStorage(application)
-        val worker = AssistantRequestWorker(provider, router)
+        val files = if (application.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WATCH)) {
+            null
+        } else AssistantFiles(application)
+        val worker = AssistantRequestWorker(provider, router, files?.let { it::documentFolder })
 
         return AssistantEngine(AssistantStore(application), io, worker,
             credentials::pathForProvider, modelStorage, credentials, policyStorage,

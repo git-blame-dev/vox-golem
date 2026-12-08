@@ -146,6 +146,10 @@ describe('prompt payload parsing', () => {
   })
 
   it('rejects invalid result and event payloads', () => {
+    expect(parseCanonicalPromptOutcome({ kind: 'cancelled', request_id: 'request-1', file_saved: true }, 'request-1'))
+      .toMatchObject({ outcome: 'cancelled', fileSaved: true })
+    expect(parseCanonicalPromptOutcome({ kind: 'cancelled', request_id: 'stale', file_saved: true }, 'request-1'))
+      .not.toHaveProperty('fileSaved')
     expect(() => parseCanonicalPromptOutcome({ outcome: 'completed' }, 'request-1')).toThrow()
     expect(() =>
       parsePromptExecutionEvent({

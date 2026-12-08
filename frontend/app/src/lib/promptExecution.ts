@@ -99,10 +99,15 @@ export function parseAndroidPromptOutcome(payload: unknown, requestId: string): 
   return { requestId, runtimePhase: 'sleeping', outcome: 'completed', errorMessage: null, canonicalOutcome: payload['kind'] as 'completed' | 'refused', saveDisposition: 'saved', canonicalTurn: turn, ...(terminalSnapshot === undefined ? {} : { terminalSnapshot }), ...(customDirectTimings === undefined ? {} : { customDirectTimings }) }
 }
 
-export const parseCanonicalPromptOutcome = parseAndroidPromptOutcome
+export function parseCanonicalPromptOutcome(payload: unknown, requestId: string): PromptExecutionResult {
+  const result = parseAndroidPromptOutcome(payload, requestId)
+  return result.outcome === 'cancelled' && isRecord(payload) && payload['request_id'] === requestId && payload['file_saved'] === true
+    ? { ...result, fileSaved: true }
+    : result
+}
 
 export function parseAndroidPromptOutcomeForExecution(payload: unknown, requestId: string): PromptExecutionResult {
-  try { return parseAndroidPromptOutcome(payload, requestId) } catch (error) { throw normalizeTauriError(error) }
+  try { return parseCanonicalPromptOutcome(payload, requestId) } catch (error) { throw normalizeTauriError(error) }
 }
 
 export function missingPromptStreamingSupportError(android: boolean): Error {

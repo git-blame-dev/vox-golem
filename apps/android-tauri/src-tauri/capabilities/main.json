@@ -5,6 +5,8 @@
   "windows": ["main"],
   "permissions": [
     "allow-get-app-snapshot",
+    "allow-local-file-settings",
+    "allow-pick-local-folder",
     "allow-report-startup-stage",
     "allow-submit-prompt",
     "allow-cancel-prompt",

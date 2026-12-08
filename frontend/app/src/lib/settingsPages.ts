@@ -4,6 +4,7 @@ export const SETTINGS_PAGE_TITLES = {
   account: 'Account and connections',
   voice: 'Voice and audio',
   web: 'Web research',
+  files: 'Local files',
   updates: 'Updates',
   advanced: 'Advanced and diagnostics',
   models: 'Model and reasoning',

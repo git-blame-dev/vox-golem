@@ -27,6 +27,7 @@ data class AssistantRequestResult(
     val firstTextMs: Long? = null,
     val completedMs: Long? = null,
     val terminalContextJson: String? = null,
+    val fileSaved: Boolean = false
 )
 
 fun interface AssistantResultListener {

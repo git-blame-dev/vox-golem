@@ -21,11 +21,14 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Component, Path};
+use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
+use voxgolem_conversation_store::{FileEditAction, ToolOutcome};
 use voxgolem_platform::custom_openai::{
     observe_custom_openai_auth, CustomOpenAiAuthRevision, CustomOpenAiClient, CustomOpenAiConfig,
     CustomOpenAiError, CustomOpenAiModel, CustomOpenAiResponse,
 };
+use voxgolem_platform::file_tools::FileInsertion;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -170,10 +173,74 @@ async fn await_authenticated_response(
         .with_auth_revision(revision.get().map(auth_revision_string))
 }
 
+#[cfg(test)]
 fn respond(
     request_id: &str,
     auth_path: &str,
     input: &str,
+    callback: impl FnMut(CallbackEvent<'_>) -> Result<(), ErrorCode>,
+) -> Outcome {
+    respond_with_files(request_id, auth_path, input, None, callback)
+}
+
+// A phone turn can undo only the previous verified insertion on its active branch.
+struct RecentInsertion {
+    request: String,
+    grant: String,
+    edit: FileInsertion,
+}
+
+static RECENT_INSERTION: Mutex<Option<RecentInsertion>> = Mutex::new(None);
+
+fn requests_undo(prompt: &str) -> bool {
+    let words = prompt.replace(['.', '!', ','], " ").to_ascii_lowercase();
+    matches!(
+        words.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["undo"]
+            | ["undo", "that"]
+            | ["undo", "it"]
+            | ["remove" | "delete", "it" | "that"]
+            | ["remove" | "delete", "it" | "that", "now"]
+            | [
+                "remove" | "delete",
+                "it" | "that",
+                "now",
+                "i",
+                "made",
+                "a",
+                "mistake"
+            ]
+    )
+}
+
+#[test]
+fn recognizes_an_explicit_immediate_undo_without_guessing() {
+    assert!(requests_undo("Remove it now, I made a mistake."));
+    assert!(requests_undo("Undo that"));
+    assert!(!requests_undo("Don't remove it"));
+    assert!(!requests_undo("Remove it if you can find a newer one"));
+    assert!(!requests_undo("Remove it?"));
+}
+
+fn local_file_reply(text: &str, prompt: &str) -> Outcome {
+    Outcome::from_response(
+        Ok(CustomOpenAiResponse {
+            text: text.into(),
+            content_type: voxgolem_platform::custom_openai::CustomOpenAiContentType::OutputText,
+            model: None,
+            service_tier: None,
+            usage: None,
+            timings: Default::default(),
+        }),
+        prompt,
+    )
+}
+
+fn respond_with_files(
+    request_id: &str,
+    auth_path: &str,
+    input: &str,
+    files: Option<PhoneFiles>,
     mut callback: impl FnMut(CallbackEvent<'_>) -> Result<(), ErrorCode>,
 ) -> Outcome {
     let request = match request::parse(input) {
@@ -192,6 +259,54 @@ fn respond(
     if let Err(error) = callback(CallbackEvent::Ready) {
         return Outcome::error(error);
     }
+    if *registration.cancelled.borrow() {
+        return Outcome::Cancelled;
+    }
+    let files = files
+        .filter(|_| request.model != CustomOpenAiModel::LocalFast)
+        .map(Arc::new);
+    let previous = files
+        .as_ref()
+        .and_then(|_| RECENT_INSERTION.lock().ok()?.take());
+    let undo = previous.and_then(|receipt| {
+        let folder = files.as_deref()?;
+        (requests_undo(&request.prompt.prompt)
+            && request.previous_request_id.as_deref() == Some(receipt.request.as_str())
+            && folder.grant_key().as_deref() == Some(receipt.grant.as_str()))
+        .then_some((folder, receipt))
+    });
+    if let Some((folder, receipt)) = undo {
+        if let Err(error) = callback(CallbackEvent::Status("Editing file")) {
+            return Outcome::error(error);
+        }
+        let path = receipt.edit.path().to_owned();
+        let text = match receipt.edit.undo(folder, || {
+            !*registration.cancelled.borrow() && started.elapsed() < config.total_timeout
+        }) {
+            Ok(()) => {
+                // The adapter independently reports the verified save to the request owner.
+                let _ = callback(CallbackEvent::Status("File saved"));
+                return local_file_reply("Removed the entry I just added.", &request.prompt.prompt)
+                    .with_tool_outcome(ToolOutcome::FileEdit {
+                        path,
+                        action: FileEditAction::Undone,
+                    });
+            }
+            Err("cancelled") if *registration.cancelled.borrow() => return Outcome::Cancelled,
+            Err("cancelled") => return Outcome::error(ErrorCode::Timeout),
+            Err("stale_revision") => {
+                "The file changed after I added the entry. Tell me which entry to remove."
+            }
+            Err("recovery_required") => {
+                "The write could not be verified. Check Local files for recovery before retrying."
+            }
+            Err(_) => "I couldn't verify the removal. Check the file before retrying.",
+        };
+        return local_file_reply(text, &request.prompt.prompt);
+    }
+    let file_turn = files
+        .as_ref()
+        .map(|files| voxgolem_platform::file_tools::FileTurn::from_folder(files.clone()));
     let process = match search::process() {
         Ok(process) => process,
         Err(error) => return Outcome::error(error),
@@ -209,14 +324,40 @@ fn respond(
             if request.web_enabled {
                 process.prewarm_web();
             }
-            return search::respond(
+            let outcome = search::respond_with_file_turn(
                 process,
                 config,
                 &request,
                 registration.cancelled.clone(),
                 &mut callback,
+                file_turn.as_ref(),
             )
             .await;
+            if let (Outcome::Complete { .. }, Some(turn), Some(files)) =
+                (&outcome, file_turn.as_ref(), files.as_ref())
+            {
+                if let Some((edit, grant)) = turn
+                    .take_insertion()
+                    .and_then(|edit| Some((edit, files.grant_key()?)))
+                {
+                    if let Ok(mut slot) = RECENT_INSERTION.lock() {
+                        *slot = Some(RecentInsertion {
+                            request: request.request_id.clone(),
+                            grant,
+                            edit,
+                        });
+                    }
+                }
+            }
+            return if let Some(path) = file_turn.as_ref().and_then(|turn| turn.saved_folder_path())
+            {
+                outcome.with_tool_outcome(ToolOutcome::FileEdit {
+                    path,
+                    action: FileEditAction::Saved,
+                })
+            } else {
+                outcome
+            };
         }
         let client = match process.client(config) {
             Ok(client) => client,
@@ -457,6 +598,82 @@ pub extern "system" fn Java_dev_gitblame_voxgolem_android_wear_assistant_WearAss
     apply_jni(env, request)
 }
 
+struct PhoneFiles {
+    vm: jni::JavaVM,
+    folder: jni::objects::GlobalRef,
+}
+
+impl PhoneFiles {
+    fn grant_key(&self) -> Option<String> {
+        self.invoke("grantKey", &[], 4096).ok()
+    }
+
+    fn invoke(&self, method: &str, args: &[&str], limit: usize) -> Result<String, &'static str> {
+        let mut env = self
+            .vm
+            .attach_current_thread()
+            .map_err(|_| "operation_failed")?;
+        let result: jni::errors::Result<Option<String>> = env.with_local_frame(6, |env| {
+            let strings = args
+                .iter()
+                .map(|argument| env.new_string(argument))
+                .collect::<jni::errors::Result<Vec<_>>>()?;
+            let values = strings
+                .iter()
+                .map(|value| JValue::Object(value.as_ref()))
+                .collect::<Vec<_>>();
+            let signature = match args.len() {
+                0 => "()Ljava/lang/String;",
+                1 => "(Ljava/lang/String;)Ljava/lang/String;",
+                3 => "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                _ => unreachable!("Phone file callback signature"),
+            };
+            let result = JString::from(
+                env.call_method(self.folder.as_obj(), method, signature, &values)?
+                    .l()?,
+            );
+            Ok((!result.is_null())
+                .then(|| read_string(env, &result, limit).ok())
+                .flatten())
+        });
+        match result {
+            Ok(Some(value)) => Ok(value),
+            _ => {
+                clear_exception(&env);
+                Err("access_denied")
+            }
+        }
+    }
+}
+
+impl voxgolem_platform::file_tools::TextFolder for PhoneFiles {
+    fn agents_document(&self) -> Option<String> {
+        self.invoke("agentsDocument", &[], 64 * 1024).ok()
+    }
+
+    fn local_timestamp(&self) -> Option<String> {
+        self.invoke("timestamp", &[], 64).ok()
+    }
+
+    fn read(&self, path: &str) -> Result<String, &'static str> {
+        self.invoke("read", &[path], 256 * 1024)
+    }
+
+    fn replace(&self, path: &str, expected: &str, replacement: &str) -> Result<(), &'static str> {
+        match self
+            .invoke("replace", &[path, expected, replacement], 64)?
+            .as_str()
+        {
+            "saved" => Ok(()),
+            "stale_revision" => Err("stale_revision"),
+            "cancelled" => Err("cancelled"),
+            "recovery_required" => Err("recovery_required"),
+            "access_denied" => Err("access_denied"),
+            _ => Err("write_failed"),
+        }
+    }
+}
+
 fn respond_jni(
     mut env: JNIEnv<'_>,
     _receiver: JObject<'_>,
@@ -464,6 +681,7 @@ fn respond_jni(
     auth_path: JString<'_>,
     request_json: JString<'_>,
     callback: JObject<'_>,
+    phone_files: bool,
 ) -> jstring {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         if callback.is_null() {
@@ -481,7 +699,35 @@ fn respond_jni(
             Ok(input) => input,
             Err(error) => return Outcome::error(error),
         };
-        respond(&request_id, &auth_path, &input, |event| {
+        let files = if phone_files {
+            let access: jni::errors::Result<Option<PhoneFiles>> = (|| {
+                let folder = env
+                    .call_method(
+                        &callback,
+                        "textFolder",
+                        "()Ldev/gitblame/voxgolem/assistant/runtime/AssistantTextFolder;",
+                        &[],
+                    )?
+                    .l()?;
+                if folder.is_null() {
+                    return Ok(None);
+                }
+                Ok(Some(PhoneFiles {
+                    vm: env.get_java_vm()?,
+                    folder: env.new_global_ref(folder)?,
+                }))
+            })();
+            match access {
+                Ok(files) => files,
+                Err(_) => {
+                    clear_exception(&env);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        respond_with_files(&request_id, &auth_path, &input, files, |event| {
             let delivered: jni::errors::Result<()> = env.with_local_frame(2, |env| {
                 match event {
                     CallbackEvent::Ready => {
@@ -560,7 +806,15 @@ pub extern "system" fn Java_dev_gitblame_voxgolem_android_wear_assistant_WearAss
     request_json: JString<'_>,
     callback: JObject<'_>,
 ) -> jstring {
-    respond_jni(env, receiver, request_id, auth_path, request_json, callback)
+    respond_jni(
+        env,
+        receiver,
+        request_id,
+        auth_path,
+        request_json,
+        callback,
+        false,
+    )
 }
 
 #[allow(unsafe_code)]
@@ -573,7 +827,15 @@ pub extern "system" fn Java_dev_gitblame_voxgolem_assistant_runtime_AssistantPro
     request_json: JString<'_>,
     callback: JObject<'_>,
 ) -> jstring {
-    respond_jni(env, receiver, request_id, auth_path, request_json, callback)
+    respond_jni(
+        env,
+        receiver,
+        request_id,
+        auth_path,
+        request_json,
+        callback,
+        true,
+    )
 }
 
 #[allow(unsafe_code)]

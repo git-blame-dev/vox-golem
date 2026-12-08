@@ -281,6 +281,18 @@ describe('Web research permission and generation-owned presentation', () => {
     await act(async () => { requests[1]!.finish() })
   })
 
+  it('shows native local file activity in the existing pill', async () => {
+    const { requests } = fixture()
+    const container = await render()
+    await enterPrompt(container)
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click() })
+    for (const [status, detail] of [['running', 'Reading file'], ['running', 'Editing file'], ['completed', 'Saved'], ['error', 'Access denied']]) {
+      await act(async () => { requests[0]!.updates.send({ kind: 'tool', tool: 'local_file', status, detail }) })
+      expect(container.querySelector('.message__thinking')?.textContent).toBe(detail)
+    }
+    await act(async () => { requests[0]!.finish() })
+  })
+
   it('admits the selected stages when OpenCode Deep is enabled without a mode selector', async () => {
     const { requests, commands } = fixture(true)
     const container = await render()

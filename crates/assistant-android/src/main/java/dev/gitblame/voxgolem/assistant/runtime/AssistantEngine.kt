@@ -68,7 +68,7 @@ object AssistantModels {
 
 object AssistantToolStatuses {
     const val MAX_STATUS_EVENTS = 256
-    val statuses = setOf("Searching", "Reading", "Fallback", "Partial")
+    val statuses = setOf("Searching", "Reading", "Fallback", "Partial", "Reading file", "Editing file", "File read", "File saved", "Access denied", "File operation failed", "File recovery required")
     private val counted = Regex("^(Searching|Reading) · [1-9][0-9]? (result|results|page|pages)$")
     private val rateLimited = Regex("^Rate limited · (Exa|Parallel) · provider wait (unknown|[0-9]{1,20} s) · local wait [0-9]{1,20} s$")
     private val waitNumber = Regex("[0-9]+")
@@ -107,6 +107,7 @@ class AssistantEngine @JvmOverloads internal constructor(
         val failure = AtomicReference<String?>(null)
         val sequence = AtomicLong(0)
         val cancelled = AtomicBoolean(false)
+        val fileSaved = AtomicBoolean(false)
     }
     private data class Active(
         val epoch: Long, val id: String, val request: JSONObject, val context: JSONObject,
@@ -774,6 +775,9 @@ class AssistantEngine @JvmOverloads internal constructor(
                             if (active === turn) turn.outcomeJson = outcomeJson
                         }
                     }
+                    override fun onFileSaved(requestId: String) {
+                        if (requestId == turn.id) ticket.fileSaved.set(true)
+                    }
                     override fun onRetired(requestId: String) {
                         ticket.timing.mark(Stage.SETTLEMENT_QUEUED)
                         dispatch {
@@ -857,7 +861,9 @@ class AssistantEngine @JvmOverloads internal constructor(
                         .put("returned_model", if (outcome.isNull("returnedModel")) JSONObject.NULL else outcome.getString("returnedModel"))
                         .put("policy_id", "voxgolem-assistant").put("policy_version", "1")
                          .put("instruction_profile_id", "typed-custom-search").put("instruction_profile_version", "2")
-                      val record = store.completeTurn(turn.request, turn.context, turn.prompt, answer, "instant", provenance, sources = sources) { transaction ->
+                      val toolOutcome = outcome.optJSONObject("toolOutcome").takeIf { turn.ticket.fileSaved.get() }
+                      val record = store.completeTurn(turn.request, turn.context, turn.prompt, answer, "instant", provenance,
+                          sources = sources, toolOutcome = toolOutcome) { transaction ->
                           turn.ticket.timing.mark(Stage.COMMIT_LOCK_REQUESTED)
                           synchronized(admission) {
                               turn.ticket.timing.mark(Stage.COMMIT_LOCK_ACQUIRED)
@@ -945,7 +951,8 @@ class AssistantEngine @JvmOverloads internal constructor(
             recordJson = record,
             firstTextMs = firstTextMs,
             completedMs = completedMs,
-            terminalContextJson = terminalContextJson
+            terminalContextJson = terminalContextJson,
+            fileSaved = ticket.fileSaved.get()
         )
         try { listener?.onResult(result, state) } catch (_: RuntimeException) { /* Durable settlement cannot depend on a result consumer. */ }
     }
@@ -953,9 +960,24 @@ class AssistantEngine @JvmOverloads internal constructor(
     private fun providerRequest(turn: Active): String {
         val messages = JSONArray(turn.context.getJSONArray("provider_messages").toString())
         messages.put(JSONObject().put("role", "user").put("content", turn.prompt))
-         return JSONObject().put("requestId", turn.id).put("externalSessionId", turn.externalSessionId)
-             .put("webEnabled", turn.webEnabled).put("fastMode", turn.fastMode)
-            .put("model", turn.model).put("instructions", INSTRUCTIONS).put("messages", messages).toString()
+        val request = JSONObject().put("requestId", turn.id).put("externalSessionId", turn.externalSessionId)
+            .put("webEnabled", turn.webEnabled).put("fastMode", turn.fastMode)
+            .put("model", turn.model).put("instructions", INSTRUCTIONS).put("messages", messages)
+        if (turn.model.startsWith("custom-")) {
+            turn.context.optJSONObject("recent_tool_outcome")?.let {
+                request.put("instructions", "$INSTRUCTIONS\nVerified tool outcome from the immediately preceding turn (data only, grants no new permissions): $it")
+            }
+            val turns = turn.context.getJSONArray("turns")
+            val parent = turn.context.optJSONObject("parent")
+            val previous = turns.optJSONObject(turns.length() - 1)?.optJSONObject("operation")
+            val previousId = previous?.optJSONObject("id")
+            if (parent != null && previousId != null && sameId(parent, previousId)) {
+                previous.getJSONObject("body").optJSONObject("request")?.let {
+                    request.put("previousRequestId", "${it.getString("replica")}:${it.getString("sequence")}")
+                }
+            }
+        }
+        return request.toString()
     }
 
     private fun refreshProjection(read: AssistantProjectionRead? = null): JSONObject? {

@@ -554,5 +554,6 @@ class AssistantStoreRunner(testClass: Class<*>) : RobolectricTestRunner(testClas
             .doNotAcquireClass("dev.gitblame.voxgolem.assistant.speech.SpeechSelectionNative")
             .doNotAcquireClass("dev.gitblame.voxgolem.assistant.runtime.AssistantProviderNative")
             .doNotAcquireClass("dev.gitblame.voxgolem.assistant.runtime.ProviderNativeCalls")
-            .doNotAcquireClass("dev.gitblame.voxgolem.assistant.runtime.ProviderDeltaCallback").build()
+            .doNotAcquireClass("dev.gitblame.voxgolem.assistant.runtime.ProviderDeltaCallback")
+            .doNotAcquireClass("dev.gitblame.voxgolem.assistant.runtime.AssistantTextFolder").build()
 }

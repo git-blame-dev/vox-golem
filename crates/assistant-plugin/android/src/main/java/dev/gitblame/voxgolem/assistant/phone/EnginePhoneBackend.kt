@@ -386,9 +386,16 @@ class EnginePhoneBackend internal constructor(
                         }
                         terminal(Result.success(outcome))
                     }
-                    "cancelled" -> terminal(Result.success(JSONObject().put("kind", "cancelled")))
+                    "cancelled" -> {
+                        val outcome = JSONObject().put("kind", "cancelled")
+                        if (result.fileSaved) outcome.put("request_id", clientRequestId).put("file_saved", true)
+                        terminal(Result.success(outcome))
+                    }
                     else -> {
-                        terminal(Result.failure(providerFailure(result.code)))
+                        val failure = providerFailure(result.code)
+                        if (result.fileSaved) terminal(Result.failure(AssistantPhoneFailure(failure.code,
+                            "File saved. The reply could not be completed.")))
+                        else terminal(Result.failure(failure))
                     }
                 }
             } catch (error: RuntimeException) { terminal(Result.failure(error)) }

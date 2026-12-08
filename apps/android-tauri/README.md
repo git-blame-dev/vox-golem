@@ -44,6 +44,27 @@ checks do not prove optimized JNI retention, speech, lifecycle, provider access,
 phone/Watch pairing or performance on a physical device; those still require
 separately authorized acceptance with matching certificates and preserved data.
 
+## Local text files
+
+Under **Settings → Tools → Local files**, choose a local Android storage folder
+with read and write access. Choose the folder already synchronized on the phone
+when changes should sync to another device. Android grants the selected tree to
+VoxGolem. Supported Custom models can use text tools with paths relative to that
+tree. VoxGolem loads the `## Personal notes` section of root `AGENTS.md` as
+workflow instructions and sends that section to the Custom model on eligible
+turns. An `Inbox: inbox.org` line tells the model which file to
+use for the todo workflow. Local file tools reserve the root rules file.
+The app allows one active folder, one file target per turn, and one successful
+edit per turn. A turn uses either file tools or web tools, whichever starts
+first. File excerpts are sent to the selected model provider when read.
+
+Android's local document provider writes in place. VoxGolem checks the original
+revision, keeps a private recovery copy until it verifies the write by reading it
+back, and only then records a save receipt. If a write is interrupted and the
+file is in an uncertain state, export the original from Local files before
+retrying. Avoid editing the same file concurrently on another device.
+
+
 ## Launcher entries
 
 - **Vox Chat** (chat-bubble badge) opens the normal chat UI without starting a new microphone session.

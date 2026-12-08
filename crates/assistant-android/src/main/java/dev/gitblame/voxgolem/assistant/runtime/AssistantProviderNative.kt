@@ -8,6 +8,7 @@ interface ProviderDeltaCallback {
     fun onDelta(text: String)
     fun onStatus(status: String) {}
     fun onFirstText(milliseconds: Long) {}
+    fun textFolder(): AssistantTextFolder? = null
 }
 
 interface ProviderNativeCalls {

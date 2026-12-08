@@ -9,6 +9,7 @@ interface AssistantRequestListener {
     fun onStatus(requestId: String, status: String) {}
     fun onOutcome(requestId: String, outcomeJson: String)
     fun onRetired(requestId: String) {}
+    fun onFileSaved(requestId: String) {}
     fun onFirstText(requestId: String, milliseconds: Long) {}
     fun onRequestDispatched(requestId: String) {}
 }
@@ -17,6 +18,7 @@ interface AssistantRequestListener {
 class AssistantRequestWorker(
     private val executor: Executor,
     private val native: ProviderNativeCalls = AssistantProviderNative,
+    private val openFolder: ((() -> Boolean) -> AssistantTextFolder?)? = null,
 ) : AutoCloseable {
     companion object { internal const val MAX_CALLBACK_BYTES = 256 * 1024 }
     private class Request(val id: String) {
@@ -54,7 +56,11 @@ class AssistantRequestWorker(
                     val admitted = synchronized(lock) { active === request && !request.cancelled }
                     if (!admitted) return@execute
                     timing?.mark(Stage.WORKER_STARTED)
+                    val fileAccess = lazy { openFolder?.invoke {
+                        synchronized(lock) { active === request && !request.cancelled && !request.returned }
+                    } }
                     val callback = object : ProviderDeltaCallback {
+                        override fun textFolder(): AssistantTextFolder? = fileAccess.value
                         override fun onRequestDispatched() = synchronized(lock) {
                             if (active !== request || request.returned || request.cancelled || request.dispatchMeasured) return@synchronized
                             request.dispatchMeasured = true
@@ -94,6 +100,7 @@ class AssistantRequestWorker(
                     } catch (_: RuntimeException) {
                         """{"status":"error","code":"internal_error"}"""
                     }
+                    if (fileAccess.isInitialized() && fileAccess.value?.saved == true) listener.onFileSaved(request.id)
                     // Shared Rust may have rotated a phone-owned refresh token during this request.
                     // Only enqueue a bounded peer-sync hint; never wait on GMS on the provider path.
                     dev.gitblame.voxgolem.assistant.replication.ChatGptAccessSync.changed()
