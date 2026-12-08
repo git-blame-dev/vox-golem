@@ -632,6 +632,7 @@ pub(crate) fn model_event(event: &RunEvent<'_>) {
             }
         }
         RunEvent::Model(ModelEvent::AuthRevision(_)) => mark("credential_checked"),
+        RunEvent::File(_) => (),
         RunEvent::ToolStarted { name, .. } => mark(if *name == "web_fetch" {
             "read_started"
         } else {

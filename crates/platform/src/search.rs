@@ -139,7 +139,33 @@ pub struct RunContext<'a> {
     pub web_enabled: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    Reading,
+    Editing,
+    Read,
+    Saved,
+    Denied,
+    RecoveryRequired,
+    Failed,
+}
+
+impl Activity {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Reading => "Reading file",
+            Self::Editing => "Editing file",
+            Self::Read => "File read",
+            Self::Saved => "Saved",
+            Self::Denied => "Access denied",
+            Self::RecoveryRequired => "File recovery required",
+            Self::Failed => "File operation failed",
+        }
+    }
+}
+
 pub enum RunEvent<'a> {
+    File(Activity),
     RateLimit {
         info: crate::web::RateLimitInfo,
     },
@@ -263,6 +289,7 @@ pub async fn run_with_events<T: WebExecutor>(
         cancellation,
         on_event,
         started,
+        None,
     )
     .await
 }
@@ -288,10 +315,35 @@ pub async fn run_with_client_events<T: WebExecutor>(
         cancellation,
         on_event,
         Instant::now(),
+        None,
     )
     .await
 }
 
+pub async fn run_with_file_events<T: WebExecutor>(
+    client: &CustomOpenAiClient,
+    prompt: &CustomOpenAiPrompt,
+    context: RunContext<'_>,
+    web: &mut T,
+    cancellation: &Cancellation,
+    on_event: impl FnMut(RunEvent<'_>) -> Result<(), ()>,
+    file_turn: &crate::file_tools::FileTurn,
+) -> Result<RunResult, RunError> {
+    validate_prompt(prompt, &context)?;
+    run_with_client_events_since(
+        client,
+        prompt,
+        context,
+        web,
+        cancellation,
+        on_event,
+        Instant::now(),
+        Some(file_turn),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_with_client_events_since<T: WebExecutor>(
     client: &CustomOpenAiClient,
     prompt: &CustomOpenAiPrompt,
@@ -300,6 +352,7 @@ async fn run_with_client_events_since<T: WebExecutor>(
     cancellation: &Cancellation,
     mut on_event: impl FnMut(RunEvent<'_>) -> Result<(), ()>,
     started: Instant,
+    file_turn: Option<&crate::file_tools::FileTurn>,
 ) -> Result<RunResult, RunError> {
     let config = client.config();
     let policy = Policy::default();
@@ -336,8 +389,19 @@ async fn run_with_client_events_since<T: WebExecutor>(
     } else {
         format!("Web research is disabled by native permission. No web tools are available. Answer directly from training knowledge and available context without unnecessary verification disclaimers; only when live or current lookup is required, state briefly that it cannot be performed. Never claim a lookup, verification or provider fallback occurred.\n\n{}", context.instructions)
     };
+    let instructions = if let Some(turn) = file_turn {
+        let file_instructions = cancellation
+            .guard(deadline, turn.instructions())
+            .await
+            .map_err(RunError::Tool)?;
+        format!("{instructions}\n\nUse either local file tools or web tools in a turn. The first tool operation selects which can run. Keep local file information and workflow instructions out of web calls.\n\n{file_instructions}")
+    } else {
+        instructions
+    };
+    let mut file_calls = 0;
     for round in 0..policy.rounds {
-        let tools = if !context.web_enabled
+        let mut tools = if !context.web_enabled
+            || file_calls != 0
             || round + 1 == policy.rounds
             || tool_time >= policy.tool_time
             || evidence_bytes >= policy.evidence_bytes
@@ -346,6 +410,12 @@ async fn run_with_client_events_since<T: WebExecutor>(
         } else {
             definitions()
         };
+        if round + 1 < policy.rounds && file_calls < 4 && result.searches == 0 && result.reads == 0
+        {
+            if let Some(turn) = file_turn {
+                tools.extend(turn.definitions());
+            }
+        }
         let round_started = started.elapsed();
         let response = cancellation.guard(deadline, client.projected_round_with_events(
             &prompt.session_id, InputProjection::initial(prompt, &input), &instructions, &tools,
@@ -415,6 +485,44 @@ async fn run_with_client_events_since<T: WebExecutor>(
                     return Err(RunError::Protocol);
                 }
                 outputs.push(output.clone());
+                continue;
+            }
+            if crate::file_tools::is_file_tool(&call.name) {
+                let allowed = file_turn
+                    .filter(|_| file_calls < 4 && result.searches == 0 && result.reads == 0);
+                let payload = match allowed.and_then(|turn| Some((turn, turn.start(&call.name)?))) {
+                    Some((turn, activity)) => {
+                        file_calls += 1;
+                        deliver_event(cancellation, &mut on_event, RunEvent::File(activity))?;
+                        let (activity, payload) = turn
+                            .execute(
+                                call.name.clone(),
+                                call.arguments.clone(),
+                                cancellation.clone(),
+                                deadline,
+                            )
+                            .await;
+                        deliver_event(cancellation, &mut on_event, RunEvent::File(activity))?;
+                        payload
+                    }
+                    None => {
+                        deliver_event(
+                            cancellation,
+                            &mut on_event,
+                            RunEvent::File(Activity::Denied),
+                        )?;
+                        json!({"error":"access_denied"})
+                    }
+                };
+                let output = json!({"type":"function_call_output", "call_id":call.call_id, "output":payload.to_string()});
+                executed.push((call, output.clone()));
+                outputs.push(output);
+                continue;
+            }
+            if file_turn.is_some() && (!context.web_enabled || file_calls != 0) {
+                let output = json!({"type":"function_call_output", "call_id":call.call_id, "output":json!({"error":"tool_unavailable"}).to_string()});
+                executed.push((call, output.clone()));
+                outputs.push(output);
                 continue;
             }
             let operation = Operation::parse(&call.name, &call.arguments);

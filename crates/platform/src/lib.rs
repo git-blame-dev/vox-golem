@@ -11,6 +11,8 @@ pub mod app_benchmark;
 pub mod completion;
 #[cfg(any(feature = "custom-openai", feature = "custom-openai-webpki"))]
 pub mod custom_openai;
+#[cfg(feature = "web-search")]
+pub mod file_tools;
 pub mod inference;
 #[cfg(feature = "desktop")]
 pub mod llama_cpp;

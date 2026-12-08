@@ -53,3 +53,23 @@ backup_count = 3
 [logging]
 # Categorical frontend/TTS diagnostics; never freeform text or raw errors.
 enabled = false
+
+# Desktop Custom file tools are opt-in. Place the example below in a separate
+# file-tools.toml beside config.toml. Use a Custom model with Deep and Review off.
+# Each alias grants access to an existing file, or to files under a directory
+# when directory = true. The model chooses tools and targets from these grants.
+# Use instructions_file to describe default targets. Grant paths must be
+# absolute or start with ~/. Writes require writable = true.
+# Eligible Custom turns include the instructions file's Personal notes section.
+# File excerpts are sent to the selected model provider when the model reads them.
+# Edits are revision-checked and replaced atomically. External editors and sync
+# programs can still race the final replacement.
+# instructions_file = "~/opencode-config/AGENTS.md" # reads only its Personal notes section
+#
+# [grants.inbox]
+# path = "~/Notes/inbox.org"
+# writable = true
+#
+# [grants.reference]
+# path = "~/Documents/reference"
+# directory = true
