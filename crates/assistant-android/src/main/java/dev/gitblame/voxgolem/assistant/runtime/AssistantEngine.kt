@@ -63,6 +63,7 @@ object AssistantModels {
     val aliases = AssistantModelCatalog.aliases
     val nonAgentAliases = AssistantModelCatalog.nonAgentAliases
     val agentAliases: Set<String> = AssistantModelCatalog.agentAliases
+    fun migrateSavedModel(id: String): String = AssistantModelCatalog.migrateSavedModel(id)
 }
 
 object AssistantToolStatuses {
@@ -154,7 +155,7 @@ class AssistantEngine @JvmOverloads internal constructor(
             startupTiming?.mark(Stage.HYDRATION_STARTED)
             val local = store.localState()
             val policy = policies.read()
-            val model = models.read()
+            val model = AssistantModels.migrateSavedModel(models.read())
             startupTiming?.mark(Stage.LOCAL_STATE_LOADED)
             state = state.copy(conversation = local.objectOrNull("conversation")?.toString(),
                 selectedHead = local.objectOrNull("selected_head")?.toString(), model = model,

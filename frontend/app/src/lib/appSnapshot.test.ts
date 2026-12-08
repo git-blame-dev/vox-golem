@@ -23,7 +23,7 @@ function validSnapshot(): Record<string, unknown> {
     preferences: {
       instant: 'custom-sol-high',
       deep: 'opencode-sol-high',
-      review: 'custom-luna-low',
+      review: 'custom-luna6-low',
       deep_enabled: true,
       review_enabled: false,
       prefetch: true,
@@ -141,7 +141,7 @@ describe('app snapshot contract', () => {
     wire['assistant'] = { interrupted: false }
     expect(() => parseAppSnapshot(wire)).toThrow(/assistant/)
   })
-  it.each(['custom-sol-high', 'custom-sol-low', 'custom-luna-none', 'custom-luna-low'] as const)(
+  it.each(['custom-sol-high', 'custom-sol-low', 'custom-luna-none', 'custom-luna6-low'] as const)(
     'accepts the current Custom Instant selection %s in canonical preferences',
     (instant) => {
       const wire = validSnapshot()
@@ -162,7 +162,7 @@ describe('app snapshot contract', () => {
     expect(snapshot.capabilities[0]).toMatchObject({ actualProvider: 'cpu' })
     expect(snapshot.modelOptions[0]).toMatchObject({ id: 'custom-sol-high', available: true })
     expect(snapshot.preferences).toEqual({
-      instant: 'custom-sol-high', deep: 'opencode-sol-high', review: 'custom-luna-low',
+      instant: 'custom-sol-high', deep: 'opencode-sol-high', review: 'custom-luna6-low',
       deepEnabled: true, reviewEnabled: false, prefetch: true, completion: false,
       fastMode: false,
       responseProfile: 'quality', ttsEnabled: true, uiTheme: 'light', uiTextSize: 'extra_large',

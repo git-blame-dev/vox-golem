@@ -238,7 +238,7 @@ describe('browser preview runtime', () => {
     const proposal = {
       instant: 'local-fast',
       deep: 'custom-sol-high',
-      review: 'custom-luna-low',
+      review: 'custom-luna6-low',
       deep_enabled: false,
       review_enabled: false,
       prefetch: true,
@@ -253,7 +253,7 @@ describe('browser preview runtime', () => {
     expect(parseValidatedPreferences(returned)).toEqual({
       instant: 'local-fast',
       deep: 'custom-sol-high',
-      review: 'custom-luna-low',
+      review: 'custom-luna6-low',
       deepEnabled: false,
       reviewEnabled: false,
       prefetch: true,

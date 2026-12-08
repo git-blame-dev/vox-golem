@@ -68,8 +68,6 @@ pub enum Model {
     Sol,
     #[serde(rename = "gpt-6-luna")]
     Luna6,
-    #[serde(rename = "gpt-5.6-luna")]
-    Luna56,
     #[serde(rename = "parakeet-v2-int8")]
     Parakeet,
     #[serde(rename = "qwen-completion")]

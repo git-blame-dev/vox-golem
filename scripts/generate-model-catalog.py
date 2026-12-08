@@ -57,6 +57,9 @@ data class AssistantModelPresentation(
         kotlin += ",\n".join(f'        {quote(m["id"])} to {quote(m["androidLabel"] or m["label"])}' for m in entries)
         kotlin += "\n    )\n"
     aliases = [m for m in models if m["androidGroup"] is not None]
+    kotlin += '    fun migrateSavedModel(id: String): String = when (id) {\n'
+    kotlin += ''.join(f'        {quote(old)} -> {quote(new)}\n' for old, new in data["migrations"])
+    kotlin += '        else -> id\n    }\n'
     kotlin += '    val aliases = (customLabels.keys + optionalLabels.keys).toList()\n'
     kotlin += '    val nonAgentAliases = setOf(' + ', '.join(quote(m['id']) for m in aliases if not m['agent']) + ')\n'
     kotlin += '    val agentAliases: Set<String> = aliases.filterNot { it in nonAgentAliases }.toSet()\n}\n'

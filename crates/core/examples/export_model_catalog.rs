@@ -1,11 +1,26 @@
 use voxgolem_core::{model_catalog, response_style};
 
 fn main() {
+    let retired_luna_ids = [
+        "custom-luna56-none",
+        "custom-luna-low",
+        "custom-luna56-medium",
+        "custom-luna56-high",
+        "custom-luna56-xhigh",
+        "custom-luna56-max",
+    ];
+    let migrations = retired_luna_ids.map(|id| {
+        let choice =
+            serde_json::from_value::<voxgolem_core::ipc::InstantModelChoice>(serde_json::json!(id))
+                .expect("retired Luna selection must deserialize");
+        (id, choice.as_str())
+    });
     println!(
         "{}",
         serde_json::json!({
             "models": model_catalog::model_catalog(),
             "defaults": model_catalog::DEFAULT_MODEL_CHOICES,
+            "migrations": migrations,
             "responsePolicy": { "plainTextPolicy": response_style::PLAIN_TEXT_POLICY },
         })
     );
@@ -21,7 +36,7 @@ mod tests {
         let catalog = model_catalog();
         let ids: std::collections::HashSet<_> = catalog.iter().map(|m| m.id).collect();
         assert_eq!(ids.len(), catalog.len());
-        assert_eq!(catalog.len(), 44);
+        assert_eq!(catalog.len(), 38);
         for choice in InstantModelChoice::ALL {
             assert!(ids.contains(choice.as_str()));
             let descriptor = catalog

@@ -936,7 +936,6 @@ mod tests {
             Model::GemmaQuality,
             Model::Sol,
             Model::Luna6,
-            Model::Luna56,
             Model::Parakeet,
             Model::QwenCompletion,
         ] {
@@ -950,7 +949,7 @@ mod tests {
                 owner.status().written,
                 owner.status().dropped
             ),
-            (7, 7, 0)
+            (6, 6, 0)
         );
         let text = fs::read_to_string(root.path().join("events-000.jsonl")).unwrap();
         let rows: Vec<serde_json::Value> = text
@@ -968,7 +967,6 @@ mod tests {
                 "gemma-quality",
                 "gpt-6.2-sol",
                 "gpt-6-luna",
-                "gpt-5.6-luna",
                 "parakeet-v2-int8",
                 "qwen-completion"
             ]

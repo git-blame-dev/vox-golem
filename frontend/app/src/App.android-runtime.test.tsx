@@ -876,7 +876,7 @@ function wireSnapshot(): Record<string, unknown> {
     })),
     model_options: [
       { id: 'custom-sol-high', label: 'Sol High', available: true, unavailable_reason: null },
-      { id: 'custom-luna-low', label: 'Luna Low', available: true, unavailable_reason: null },
+      { id: 'custom-luna6-low', label: 'Luna Low', available: true, unavailable_reason: null },
     ],
     preferences: {
       instant: 'custom-sol-high', deep: 'custom-sol-high', review: 'custom-sol-high',

@@ -118,13 +118,14 @@ Shared records, SQLite and WAV code live in [capture-android](../crates/capture-
 
 ## Capabilities
 
-Each capability is optional and uses user-supplied local assets: local `llama.cpp`, the experimental Custom private Codex endpoint, OpenCode, wake-word/VAD/transcription, and local TTS. Eight Instant choices are **Local Fast**, **Local Quality**, **Custom Sol High**, **Custom Sol No Reasoning**, **Custom GPT-6 Luna No Reasoning**, **Custom GPT-5.6 Luna Low**, **OpenCode Sol High**, and **OpenCode Luna Low**. Both Custom Sol choices and Custom GPT-6 Luna No Reasoning use VoxGolem's direct Rust connection to the configured Custom endpoint; OpenCode choices use the separate OpenCode client. Four Deep/Review choices are **Custom Sol High**, **Custom Luna Low**, **OpenCode Sol High**, and **OpenCode Luna Low**.
+Each capability is optional and uses user-supplied local assets: local `llama.cpp`, the experimental Custom private Codex endpoint, OpenCode, wake-word/VAD/transcription, and local TTS. Instant, Deep and Review expose the model choices supported by their configured providers.
 
 Deep and Review default to disabled. They are reasoning/review-only paths with no workspace or shell authority; OpenCode research is restricted to `websearch` and `webfetch`. Prefetch is disabled by default; enabling it can transmit predicted prompt text to the configured provider before submission.
 
 The stable Custom and OpenCode Sol selections request `gpt-6.2-sol`. OpenCode Luna
-selections request `gpt-6-luna`, and Custom offers both GPT-6 Luna and the legacy
-GPT-5.6 Luna family. The configured provider determines live availability.
+and Custom Luna selections request `gpt-6-luna`. Saved GPT-5.6 Luna selections
+resolve to GPT-6 Luna at the same reasoning effort. The configured provider determines
+live availability.
 
 ### Web permission and response presentation
 

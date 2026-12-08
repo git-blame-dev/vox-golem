@@ -11,18 +11,18 @@ pub enum InstantModel {
     CustomSolHigh,
     CustomSolXhigh,
     CustomSolMax,
+    #[serde(alias = "CustomLuna56None")]
     CustomLunaNone,
+    #[serde(alias = "CustomLunaLow")]
     CustomLuna6Low,
+    #[serde(alias = "CustomLuna56Medium")]
     CustomLuna6Medium,
+    #[serde(alias = "CustomLuna56High")]
     CustomLuna6High,
+    #[serde(alias = "CustomLuna56Xhigh")]
     CustomLuna6Xhigh,
+    #[serde(alias = "CustomLuna56Max")]
     CustomLuna6Max,
-    CustomLuna56None,
-    CustomLunaLow,
-    CustomLuna56Medium,
-    CustomLuna56High,
-    CustomLuna56Xhigh,
-    CustomLuna56Max,
     #[serde(rename = "opencode-sol-low")]
     OpenCodeSolLow,
     #[serde(rename = "opencode-sol-medium")]
@@ -53,16 +53,16 @@ pub enum AgentModel {
     CustomSolHigh,
     CustomSolXhigh,
     CustomSolMax,
+    #[serde(alias = "CustomLunaLow")]
     CustomLuna6Low,
+    #[serde(alias = "CustomLuna56Medium")]
     CustomLuna6Medium,
+    #[serde(alias = "CustomLuna56High")]
     CustomLuna6High,
+    #[serde(alias = "CustomLuna56Xhigh")]
     CustomLuna6Xhigh,
+    #[serde(alias = "CustomLuna56Max")]
     CustomLuna6Max,
-    CustomLunaLow,
-    CustomLuna56Medium,
-    CustomLuna56High,
-    CustomLuna56Xhigh,
-    CustomLuna56Max,
     #[serde(rename = "opencode-sol-low")]
     OpenCodeSolLow,
     #[serde(rename = "opencode-sol-medium")]
@@ -104,13 +104,7 @@ impl InstantModel {
             | Self::CustomLuna6Medium
             | Self::CustomLuna6High
             | Self::CustomLuna6Xhigh
-            | Self::CustomLuna6Max
-            | Self::CustomLuna56None
-            | Self::CustomLunaLow
-            | Self::CustomLuna56Medium
-            | Self::CustomLuna56High
-            | Self::CustomLuna56Xhigh
-            | Self::CustomLuna56Max => Provider::Custom,
+            | Self::CustomLuna6Max => Provider::Custom,
             Self::OpenCodeSolLow
             | Self::OpenCodeSolMedium
             | Self::OpenCodeSolHigh
@@ -137,12 +131,7 @@ impl AgentModel {
             | Self::CustomLuna6Medium
             | Self::CustomLuna6High
             | Self::CustomLuna6Xhigh
-            | Self::CustomLuna6Max
-            | Self::CustomLunaLow
-            | Self::CustomLuna56Medium
-            | Self::CustomLuna56High
-            | Self::CustomLuna56Xhigh
-            | Self::CustomLuna56Max => Provider::Custom,
+            | Self::CustomLuna6Max => Provider::Custom,
             Self::OpenCodeSolLow
             | Self::OpenCodeSolMedium
             | Self::OpenCodeSolHigh
@@ -287,12 +276,30 @@ mod tests {
     use super::{AgentModel, AssistantPolicy, InstantModel, Provider};
 
     #[test]
+    fn retired_domain_model_names_keep_the_same_effort() {
+        for (old, current) in [
+            ("CustomLuna56None", InstantModel::CustomLunaNone),
+            ("CustomLunaLow", InstantModel::CustomLuna6Low),
+            ("CustomLuna56Medium", InstantModel::CustomLuna6Medium),
+            ("CustomLuna56High", InstantModel::CustomLuna6High),
+            ("CustomLuna56Xhigh", InstantModel::CustomLuna6Xhigh),
+            ("CustomLuna56Max", InstantModel::CustomLuna6Max),
+        ] {
+            let old = serde_json::json!(old);
+            assert_eq!(
+                serde_json::from_value::<InstantModel>(old).unwrap(),
+                current
+            );
+        }
+    }
+
+    #[test]
     fn defaults_and_model_classification_are_stable() {
         let policy = AssistantPolicy::default();
         assert!(!policy.deep_enabled && !policy.review_enabled);
         assert_eq!(policy.review_model, AgentModel::OpenCodeSolHigh);
-        assert_eq!(InstantModel::CustomLunaLow.provider(), Provider::Custom);
+        assert_eq!(InstantModel::CustomLuna6Low.provider(), Provider::Custom);
         assert_eq!(InstantModel::CustomLunaNone.provider(), Provider::Custom);
-        assert_eq!(AgentModel::CustomLunaLow.provider(), Provider::Custom);
+        assert_eq!(AgentModel::CustomLuna6Low.provider(), Provider::Custom);
     }
 }

@@ -110,12 +110,6 @@ pub(super) fn native_search_eligible(policy: &AssistantPolicy) -> bool {
             | InstantModel::CustomLuna6High
             | InstantModel::CustomLuna6Xhigh
             | InstantModel::CustomLuna6Max
-            | InstantModel::CustomLuna56None
-            | InstantModel::CustomLunaLow
-            | InstantModel::CustomLuna56Medium
-            | InstantModel::CustomLuna56High
-            | InstantModel::CustomLuna56Xhigh
-            | InstantModel::CustomLuna56Max
     ) && !(policy.deep_enabled
         && matches!(
             policy.deep_model,
@@ -567,7 +561,7 @@ mod tests {
             CustomOpenAiModel::SolHigh,
             CustomOpenAiModel::SolLow,
             CustomOpenAiModel::LunaNone,
-            CustomOpenAiModel::LunaLow,
+            CustomOpenAiModel::Luna6Low,
         ] {
             let config = CustomOpenAiConfig {
                 model,
@@ -671,7 +665,7 @@ mod tests {
             InstantModel::CustomSolHigh,
             InstantModel::CustomSolLow,
             InstantModel::CustomLunaNone,
-            InstantModel::CustomLunaLow,
+            InstantModel::CustomLuna6Low,
         ] {
             let mut policy = policy(model);
             policy.prefetch_enabled = true;

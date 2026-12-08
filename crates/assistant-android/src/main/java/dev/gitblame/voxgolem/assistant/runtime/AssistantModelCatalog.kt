@@ -30,12 +30,6 @@ internal object AssistantModelCatalog {
         "custom-luna6-high" to AssistantModelPresentation("custom-luna6-high", "Custom: GPT-6 Luna High", "custom-luna6", "Custom: GPT-6 Luna", "6 Luna", "high", "High", true),
         "custom-luna6-xhigh" to AssistantModelPresentation("custom-luna6-xhigh", "Custom: GPT-6 Luna X-High", "custom-luna6", "Custom: GPT-6 Luna", "6 Luna", "xhigh", "X-High", true),
         "custom-luna6-max" to AssistantModelPresentation("custom-luna6-max", "Custom: GPT-6 Luna Max", "custom-luna6", "Custom: GPT-6 Luna", "6 Luna", "max", "Max", true),
-        "custom-luna56-none" to AssistantModelPresentation("custom-luna56-none", "Custom: GPT-5.6 Luna No Reasoning", "custom-luna56", "Custom: GPT-5.6 Luna", "5.6 Luna", "none", "No Reasoning", true),
-        "custom-luna-low" to AssistantModelPresentation("custom-luna-low", "Custom: GPT-5.6 Luna Low", "custom-luna56", "Custom: GPT-5.6 Luna", "5.6 Luna", "low", "Low", true),
-        "custom-luna56-medium" to AssistantModelPresentation("custom-luna56-medium", "Custom: GPT-5.6 Luna Medium", "custom-luna56", "Custom: GPT-5.6 Luna", "5.6 Luna", "medium", "Medium", true),
-        "custom-luna56-high" to AssistantModelPresentation("custom-luna56-high", "Custom: GPT-5.6 Luna High", "custom-luna56", "Custom: GPT-5.6 Luna", "5.6 Luna", "high", "High", true),
-        "custom-luna56-xhigh" to AssistantModelPresentation("custom-luna56-xhigh", "Custom: GPT-5.6 Luna X-High", "custom-luna56", "Custom: GPT-5.6 Luna", "5.6 Luna", "xhigh", "X-High", true),
-        "custom-luna56-max" to AssistantModelPresentation("custom-luna56-max", "Custom: GPT-5.6 Luna Max", "custom-luna56", "Custom: GPT-5.6 Luna", "5.6 Luna", "max", "Max", true),
         "opencode-sol-low" to AssistantModelPresentation("opencode-sol-low", "OpenCode: GPT-6.2 Sol Low", "opencode-sol", "OpenCode: GPT-6.2 Sol", "6.2 Sol", "low", "Low", false),
         "opencode-sol-medium" to AssistantModelPresentation("opencode-sol-medium", "OpenCode: GPT-6.2 Sol Medium", "opencode-sol", "OpenCode: GPT-6.2 Sol", "6.2 Sol", "medium", "Medium", false),
         "opencode-sol-high" to AssistantModelPresentation("opencode-sol-high", "OpenCode: GPT-6.2 Sol High", "opencode-sol", "OpenCode: GPT-6.2 Sol", "6.2 Sol", "high", "High", false),
@@ -72,13 +66,7 @@ internal object AssistantModelCatalog {
         "custom-luna6-medium" to "GPT-6 Luna Medium",
         "custom-luna6-high" to "GPT-6 Luna High",
         "custom-luna6-xhigh" to "GPT-6 Luna X-High",
-        "custom-luna6-max" to "GPT-6 Luna Max",
-        "custom-luna56-none" to "GPT-5.6 Luna None",
-        "custom-luna-low" to "Luna Low",
-        "custom-luna56-medium" to "GPT-5.6 Luna Medium",
-        "custom-luna56-high" to "GPT-5.6 Luna High",
-        "custom-luna56-xhigh" to "GPT-5.6 Luna X-High",
-        "custom-luna56-max" to "GPT-5.6 Luna Max"
+        "custom-luna6-max" to "GPT-6 Luna Max"
     )
     val optionalLabels = mapOf(
         "gemini-nano" to "Local: Gemini Nano",
@@ -96,7 +84,16 @@ internal object AssistantModelCatalog {
         "agy-sonnet-medium" to "Agy: Claude Sonnet 5.5 Medium",
         "agy-sonnet-high" to "Agy: Claude Sonnet 5.5 High"
     )
+    fun migrateSavedModel(id: String): String = when (id) {
+        "custom-luna56-none" -> "custom-luna-none"
+        "custom-luna-low" -> "custom-luna6-low"
+        "custom-luna56-medium" -> "custom-luna6-medium"
+        "custom-luna56-high" -> "custom-luna6-high"
+        "custom-luna56-xhigh" -> "custom-luna6-xhigh"
+        "custom-luna56-max" -> "custom-luna6-max"
+        else -> id
+    }
     val aliases = (customLabels.keys + optionalLabels.keys).toList()
-    val nonAgentAliases = setOf("gemini-nano", "custom-luna-none", "custom-luna56-none", "agy-flash-none")
+    val nonAgentAliases = setOf("gemini-nano", "custom-luna-none", "agy-flash-none")
     val agentAliases: Set<String> = aliases.filterNot { it in nonAgentAliases }.toSet()
 }

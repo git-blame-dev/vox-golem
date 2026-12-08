@@ -40,12 +40,6 @@ pub enum CustomOpenAiModel {
     Luna6High,
     Luna6Xhigh,
     Luna6Max,
-    Luna56None,
-    LunaLow,
-    Luna56Medium,
-    Luna56High,
-    Luna56Xhigh,
-    Luna56Max,
     LocalFast,
 }
 
@@ -61,24 +55,18 @@ impl CustomOpenAiModel {
             | Self::Luna6High
             | Self::Luna6Xhigh
             | Self::Luna6Max => "gpt-6-luna",
-            Self::Luna56None
-            | Self::LunaLow
-            | Self::Luna56Medium
-            | Self::Luna56High
-            | Self::Luna56Xhigh
-            | Self::Luna56Max => "gpt-5.6-luna",
             Self::LocalFast => "local-fast",
         }
     }
 
     pub fn reasoning_effort(self) -> &'static str {
         match self {
-            Self::SolLow | Self::Luna6Low | Self::LunaLow => "low",
-            Self::SolMedium | Self::Luna6Medium | Self::Luna56Medium => "medium",
-            Self::SolHigh | Self::Luna6High | Self::Luna56High => "high",
-            Self::SolXhigh | Self::Luna6Xhigh | Self::Luna56Xhigh => "xhigh",
-            Self::SolMax | Self::Luna6Max | Self::Luna56Max => "max",
-            Self::LunaNone | Self::Luna56None | Self::LocalFast => "none",
+            Self::SolLow | Self::Luna6Low => "low",
+            Self::SolMedium | Self::Luna6Medium => "medium",
+            Self::SolHigh | Self::Luna6High => "high",
+            Self::SolXhigh | Self::Luna6Xhigh => "xhigh",
+            Self::SolMax | Self::Luna6Max => "max",
+            Self::LunaNone | Self::LocalFast => "none",
         }
     }
 
@@ -89,18 +77,12 @@ impl CustomOpenAiModel {
             "custom-sol-high" => Some(Self::SolHigh),
             "custom-sol-xhigh" => Some(Self::SolXhigh),
             "custom-sol-max" => Some(Self::SolMax),
-            "custom-luna-none" => Some(Self::LunaNone),
-            "custom-luna6-low" => Some(Self::Luna6Low),
-            "custom-luna6-medium" => Some(Self::Luna6Medium),
-            "custom-luna6-high" => Some(Self::Luna6High),
-            "custom-luna6-xhigh" => Some(Self::Luna6Xhigh),
-            "custom-luna6-max" => Some(Self::Luna6Max),
-            "custom-luna56-none" => Some(Self::Luna56None),
-            "custom-luna-low" => Some(Self::LunaLow),
-            "custom-luna56-medium" => Some(Self::Luna56Medium),
-            "custom-luna56-high" => Some(Self::Luna56High),
-            "custom-luna56-xhigh" => Some(Self::Luna56Xhigh),
-            "custom-luna56-max" => Some(Self::Luna56Max),
+            "custom-luna-none" | "custom-luna56-none" => Some(Self::LunaNone),
+            "custom-luna6-low" | "custom-luna-low" => Some(Self::Luna6Low),
+            "custom-luna6-medium" | "custom-luna56-medium" => Some(Self::Luna6Medium),
+            "custom-luna6-high" | "custom-luna56-high" => Some(Self::Luna6High),
+            "custom-luna6-xhigh" | "custom-luna56-xhigh" => Some(Self::Luna6Xhigh),
+            "custom-luna6-max" | "custom-luna56-max" => Some(Self::Luna6Max),
             "local-fast" => Some(Self::LocalFast),
             _ => None,
         }
@@ -2150,8 +2132,8 @@ mod tests {
     fn maps_sol_and_luna_without_substitution() {
         assert_eq!(CustomOpenAiModel::SolHigh.model_id(), "gpt-6.2-sol");
         assert_eq!(CustomOpenAiModel::SolHigh.reasoning_effort(), "high");
-        assert_eq!(CustomOpenAiModel::LunaLow.model_id(), "gpt-5.6-luna");
-        assert_eq!(CustomOpenAiModel::LunaLow.reasoning_effort(), "low");
+        assert_eq!(CustomOpenAiModel::Luna6Low.model_id(), "gpt-6-luna");
+        assert_eq!(CustomOpenAiModel::Luna6Low.reasoning_effort(), "low");
     }
 
     #[test]
@@ -2183,12 +2165,12 @@ mod tests {
     #[test]
     fn request_contains_history_reasoning_and_no_tools() {
         let config = CustomOpenAiConfig {
-            model: CustomOpenAiModel::LunaLow,
+            model: CustomOpenAiModel::Luna6Low,
             ..CustomOpenAiConfig::default()
         };
         let request = build_request(&config, &prompt(), None);
 
-        assert_eq!(request["model"], "gpt-5.6-luna");
+        assert_eq!(request["model"], "gpt-6-luna");
         assert_eq!(request["reasoning"]["effort"], "low");
         assert_eq!(request["stream"], true);
         assert_eq!(request["store"], false);
@@ -2527,12 +2509,12 @@ mod tests {
     #[test]
     fn completion_metadata_maps_usage_and_cached_tokens() {
         let event: WireEvent = serde_json::from_str(
-            r#"{"type":"response.completed","response":{"model":"gpt-5.6-luna","service_tier":"default","usage":{"input_tokens":10,"output_tokens":4,"total_tokens":14,"input_tokens_details":{"cached_tokens":3}}}}"#,
+            r#"{"type":"response.completed","response":{"model":"gpt-6-luna","service_tier":"default","usage":{"input_tokens":10,"output_tokens":4,"total_tokens":14,"input_tokens_details":{"cached_tokens":3}}}}"#,
         )
         .expect("completion event");
         let metadata = event.response.expect("metadata");
         let usage: CustomOpenAiUsage = metadata.usage.expect("usage").into();
-        assert_eq!(metadata.model.as_deref(), Some("gpt-5.6-luna"));
+        assert_eq!(metadata.model.as_deref(), Some("gpt-6-luna"));
         assert_eq!(usage.input_tokens, Some(10));
         assert_eq!(usage.output_tokens, Some(4));
         assert_eq!(usage.total_tokens, Some(14));
@@ -2608,7 +2590,7 @@ mod tests {
         let config = CustomOpenAiConfig {
             endpoint: endpoint.clone(),
             auth_path: auth_path.clone(),
-            model: CustomOpenAiModel::LunaLow,
+            model: CustomOpenAiModel::Luna6Low,
             ..Default::default()
         };
         let client = CustomOpenAiClient::new(config).unwrap();

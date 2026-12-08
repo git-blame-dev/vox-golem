@@ -38,7 +38,7 @@ pub const DEFAULT_MODEL_CHOICES: ModelDefaults = ModelDefaults {
 };
 
 pub fn model_catalog() -> Vec<ModelDescriptor> {
-    let mut models = Vec::with_capacity(44);
+    let mut models = Vec::with_capacity(38);
     for (id, name, short, preview, group) in [
         (
             "local-fast",
@@ -107,21 +107,6 @@ pub fn model_catalog() -> Vec<ModelDescriptor> {
                 ("custom-luna6-high", "high"),
                 ("custom-luna6-xhigh", "xhigh"),
                 ("custom-luna6-max", "max"),
-            ][..],
-        ),
-        (
-            "custom-luna56",
-            "Custom",
-            "GPT-5.6 Luna",
-            "5.6 Luna",
-            Some("custom"),
-            &[
-                ("custom-luna56-none", "none"),
-                ("custom-luna-low", "low"),
-                ("custom-luna56-medium", "medium"),
-                ("custom-luna56-high", "high"),
-                ("custom-luna56-xhigh", "xhigh"),
-                ("custom-luna56-max", "max"),
             ][..],
         ),
         (
@@ -216,7 +201,7 @@ pub fn model_catalog() -> Vec<ModelDescriptor> {
             };
             let android_label = if group == Some("custom") {
                 let short = match id {
-                    "custom-luna-none" | "custom-luna-low" => "Luna",
+                    "custom-luna-none" => "Luna",
                     _ if family == "custom-sol" => "Sol",
                     _ => name,
                 };
@@ -289,7 +274,7 @@ mod tests {
         for (id, historical_label) in [
             ("custom-sol-high", "Sol High"),
             ("custom-luna-none", "Luna None"),
-            ("custom-luna-low", "Luna Low"),
+            ("custom-luna6-low", "GPT-6 Luna Low"),
         ] {
             let model = models.iter().find(|m| m.id == id).unwrap();
             assert_eq!(model.android_label.as_deref(), Some(historical_label));
@@ -316,7 +301,7 @@ mod tests {
         for (id, compact, effort) in [
             ("custom-sol-high", "6.2 Sol", "High"),
             ("custom-luna-none", "6 Luna", "No Reasoning"),
-            ("custom-luna-low", "5.6 Luna", "Low"),
+            ("custom-luna6-low", "6 Luna", "Low"),
             ("opencode-sol-xhigh", "6.2 Sol", "X-High"),
         ] {
             let model = models.iter().find(|m| m.id == id).unwrap();

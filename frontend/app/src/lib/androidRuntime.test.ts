@@ -34,8 +34,8 @@ describe('Android runtime contract helpers', () => {
   })
 
   it('preserves all fields while mapping snake_case assistant settings', () => {
-    expect(androidPreferenceProposal('set_assistant_settings', { settings: { instant: 'local-quality', deep_enabled: true, review_enabled: false, prefetch: false, completion: true, deep: 'custom-sol-high', review: 'custom-luna-low' } }, preferences)).toEqual({
-      instant: 'local-quality', deep: 'custom-sol-high', review: 'custom-luna-low', deep_enabled: true, review_enabled: false, prefetch: false, completion: true,
+    expect(androidPreferenceProposal('set_assistant_settings', { settings: { instant: 'local-quality', deep_enabled: true, review_enabled: false, prefetch: false, completion: true, deep: 'custom-sol-high', review: 'custom-luna6-low' } }, preferences)).toEqual({
+      instant: 'local-quality', deep: 'custom-sol-high', review: 'custom-luna6-low', deep_enabled: true, review_enabled: false, prefetch: false, completion: true,
       fast_mode: false, response_profile: 'quality', tts_enabled: true, ui_theme: 'dark', ui_text_size: 'large',
       web_enabled: false, speech_network_fallback: false,
       speech_language: 'en-AU', speech_tts_provider: 'synthetic.tts.engine', speech_tts_voice: 'synthetic-local-voice',

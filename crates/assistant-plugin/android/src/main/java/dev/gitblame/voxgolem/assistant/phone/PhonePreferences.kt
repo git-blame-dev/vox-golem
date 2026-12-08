@@ -1,6 +1,7 @@
 package dev.gitblame.voxgolem.assistant.phone
 
 import android.content.Context
+import dev.gitblame.voxgolem.assistant.runtime.AssistantModels
 import dev.gitblame.voxgolem.voice.InstallationPreferences
 import org.json.JSONObject
 
@@ -40,6 +41,9 @@ class PhonePreferences private constructor(private val openStorage: () -> androi
                 is Boolean -> storage.getBoolean(key, fallback)
                 else -> storage.getString(key, fallback as String)
             })
+        }
+        for (key in listOf("instant", "deep", "review")) {
+            value.put(key, AssistantModels.migrateSavedModel(value.getString(key)))
         }
         return value
     }

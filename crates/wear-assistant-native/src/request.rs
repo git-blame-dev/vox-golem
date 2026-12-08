@@ -331,10 +331,10 @@ mod tests {
     #[test]
     fn preserves_explicit_model_and_refusal_history() {
         let mut value = fixture();
-        value["model"] = json!("custom-luna-low");
+        value["model"] = json!("custom-luna6-low");
         value["messages"][1]["contentType"] = json!("refusal");
         let request = parse(&value.to_string()).unwrap();
-        assert_eq!(request.model, CustomOpenAiModel::LunaLow);
+        assert_eq!(request.model, CustomOpenAiModel::Luna6Low);
         assert_eq!(
             request.prompt.history[1].content_type,
             CustomOpenAiContentType::Refusal

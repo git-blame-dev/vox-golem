@@ -376,18 +376,18 @@ pub enum InstantModelChoice {
     CustomSolHigh,
     CustomSolXhigh,
     CustomSolMax,
+    #[serde(alias = "custom-luna56-none")]
     CustomLunaNone,
+    #[serde(alias = "custom-luna-low")]
     CustomLuna6Low,
+    #[serde(alias = "custom-luna56-medium")]
     CustomLuna6Medium,
+    #[serde(alias = "custom-luna56-high")]
     CustomLuna6High,
+    #[serde(alias = "custom-luna56-xhigh")]
     CustomLuna6Xhigh,
+    #[serde(alias = "custom-luna56-max")]
     CustomLuna6Max,
-    CustomLuna56None,
-    CustomLunaLow,
-    CustomLuna56Medium,
-    CustomLuna56High,
-    CustomLuna56Xhigh,
-    CustomLuna56Max,
     #[serde(rename = "opencode-sol-low")]
     OpenCodeSolLow,
     #[serde(rename = "opencode-sol-medium")]
@@ -413,7 +413,7 @@ pub enum InstantModelChoice {
 }
 
 impl InstantModelChoice {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 24] = [
         Self::LocalFast,
         Self::LocalQuality,
         Self::CustomSolLow,
@@ -427,12 +427,6 @@ impl InstantModelChoice {
         Self::CustomLuna6High,
         Self::CustomLuna6Xhigh,
         Self::CustomLuna6Max,
-        Self::CustomLuna56None,
-        Self::CustomLunaLow,
-        Self::CustomLuna56Medium,
-        Self::CustomLuna56High,
-        Self::CustomLuna56Xhigh,
-        Self::CustomLuna56Max,
         Self::OpenCodeSolLow,
         Self::OpenCodeSolMedium,
         Self::OpenCodeSolHigh,
@@ -461,12 +455,6 @@ impl InstantModelChoice {
             Self::CustomLuna6High => "custom-luna6-high",
             Self::CustomLuna6Xhigh => "custom-luna6-xhigh",
             Self::CustomLuna6Max => "custom-luna6-max",
-            Self::CustomLuna56None => "custom-luna56-none",
-            Self::CustomLunaLow => "custom-luna-low",
-            Self::CustomLuna56Medium => "custom-luna56-medium",
-            Self::CustomLuna56High => "custom-luna56-high",
-            Self::CustomLuna56Xhigh => "custom-luna56-xhigh",
-            Self::CustomLuna56Max => "custom-luna56-max",
             Self::OpenCodeSolLow => "opencode-sol-low",
             Self::OpenCodeSolMedium => "opencode-sol-medium",
             Self::OpenCodeSolHigh => "opencode-sol-high",
@@ -495,13 +483,7 @@ impl InstantModelChoice {
             | Self::CustomLuna6Medium
             | Self::CustomLuna6High
             | Self::CustomLuna6Xhigh
-            | Self::CustomLuna6Max
-            | Self::CustomLuna56None
-            | Self::CustomLunaLow
-            | Self::CustomLuna56Medium
-            | Self::CustomLuna56High
-            | Self::CustomLuna56Xhigh
-            | Self::CustomLuna56Max => "custom_provider",
+            | Self::CustomLuna6Max => "custom_provider",
             Self::OpenCodeSolLow
             | Self::OpenCodeSolMedium
             | Self::OpenCodeSolHigh
@@ -531,12 +513,6 @@ impl InstantModelChoice {
             Self::CustomLuna6High => "Custom: GPT-6 Luna High",
             Self::CustomLuna6Xhigh => "Custom: GPT-6 Luna X-High",
             Self::CustomLuna6Max => "Custom: GPT-6 Luna Max",
-            Self::CustomLuna56None => "Custom: GPT-5.6 Luna None",
-            Self::CustomLunaLow => "Custom: GPT-5.6 Luna Low",
-            Self::CustomLuna56Medium => "Custom: GPT-5.6 Luna Medium",
-            Self::CustomLuna56High => "Custom: GPT-5.6 Luna High",
-            Self::CustomLuna56Xhigh => "Custom: GPT-5.6 Luna X-High",
-            Self::CustomLuna56Max => "Custom: GPT-5.6 Luna Max",
             Self::OpenCodeSolLow => "OpenCode: GPT-6.2 Sol Low",
             Self::OpenCodeSolMedium => "OpenCode: GPT-6.2 Sol Medium",
             Self::OpenCodeSolHigh => "OpenCode: GPT-6.2 Sol High",
@@ -560,16 +536,16 @@ pub enum AgentModelChoice {
     CustomSolHigh,
     CustomSolXhigh,
     CustomSolMax,
+    #[serde(alias = "custom-luna-low")]
     CustomLuna6Low,
+    #[serde(alias = "custom-luna56-medium")]
     CustomLuna6Medium,
+    #[serde(alias = "custom-luna56-high")]
     CustomLuna6High,
+    #[serde(alias = "custom-luna56-xhigh")]
     CustomLuna6Xhigh,
+    #[serde(alias = "custom-luna56-max")]
     CustomLuna6Max,
-    CustomLunaLow,
-    CustomLuna56Medium,
-    CustomLuna56High,
-    CustomLuna56Xhigh,
-    CustomLuna56Max,
     #[serde(rename = "opencode-sol-low")]
     OpenCodeSolLow,
     #[serde(rename = "opencode-sol-medium")]
@@ -604,12 +580,7 @@ impl AgentModelChoice {
             | Self::CustomLuna6Medium
             | Self::CustomLuna6High
             | Self::CustomLuna6Xhigh
-            | Self::CustomLuna6Max
-            | Self::CustomLunaLow
-            | Self::CustomLuna56Medium
-            | Self::CustomLuna56High
-            | Self::CustomLuna56Xhigh
-            | Self::CustomLuna56Max => "custom_provider",
+            | Self::CustomLuna6Max => "custom_provider",
             Self::OpenCodeSolLow
             | Self::OpenCodeSolMedium
             | Self::OpenCodeSolHigh
@@ -977,12 +948,6 @@ impl From<assistant::InstantModel> for InstantModelChoice {
             assistant::InstantModel::CustomLuna6High => Self::CustomLuna6High,
             assistant::InstantModel::CustomLuna6Xhigh => Self::CustomLuna6Xhigh,
             assistant::InstantModel::CustomLuna6Max => Self::CustomLuna6Max,
-            assistant::InstantModel::CustomLuna56None => Self::CustomLuna56None,
-            assistant::InstantModel::CustomLunaLow => Self::CustomLunaLow,
-            assistant::InstantModel::CustomLuna56Medium => Self::CustomLuna56Medium,
-            assistant::InstantModel::CustomLuna56High => Self::CustomLuna56High,
-            assistant::InstantModel::CustomLuna56Xhigh => Self::CustomLuna56Xhigh,
-            assistant::InstantModel::CustomLuna56Max => Self::CustomLuna56Max,
             assistant::InstantModel::OpenCodeSolLow => Self::OpenCodeSolLow,
             assistant::InstantModel::OpenCodeSolMedium => Self::OpenCodeSolMedium,
             assistant::InstantModel::OpenCodeSolHigh => Self::OpenCodeSolHigh,
@@ -1014,12 +979,6 @@ impl From<InstantModelChoice> for assistant::InstantModel {
             InstantModelChoice::CustomLuna6High => Self::CustomLuna6High,
             InstantModelChoice::CustomLuna6Xhigh => Self::CustomLuna6Xhigh,
             InstantModelChoice::CustomLuna6Max => Self::CustomLuna6Max,
-            InstantModelChoice::CustomLuna56None => Self::CustomLuna56None,
-            InstantModelChoice::CustomLunaLow => Self::CustomLunaLow,
-            InstantModelChoice::CustomLuna56Medium => Self::CustomLuna56Medium,
-            InstantModelChoice::CustomLuna56High => Self::CustomLuna56High,
-            InstantModelChoice::CustomLuna56Xhigh => Self::CustomLuna56Xhigh,
-            InstantModelChoice::CustomLuna56Max => Self::CustomLuna56Max,
             InstantModelChoice::OpenCodeSolLow => Self::OpenCodeSolLow,
             InstantModelChoice::OpenCodeSolMedium => Self::OpenCodeSolMedium,
             InstantModelChoice::OpenCodeSolHigh => Self::OpenCodeSolHigh,
@@ -1047,11 +1006,6 @@ impl From<assistant::AgentModel> for AgentModelChoice {
             assistant::AgentModel::CustomLuna6High => Self::CustomLuna6High,
             assistant::AgentModel::CustomLuna6Xhigh => Self::CustomLuna6Xhigh,
             assistant::AgentModel::CustomLuna6Max => Self::CustomLuna6Max,
-            assistant::AgentModel::CustomLunaLow => Self::CustomLunaLow,
-            assistant::AgentModel::CustomLuna56Medium => Self::CustomLuna56Medium,
-            assistant::AgentModel::CustomLuna56High => Self::CustomLuna56High,
-            assistant::AgentModel::CustomLuna56Xhigh => Self::CustomLuna56Xhigh,
-            assistant::AgentModel::CustomLuna56Max => Self::CustomLuna56Max,
             assistant::AgentModel::OpenCodeSolLow => Self::OpenCodeSolLow,
             assistant::AgentModel::OpenCodeSolMedium => Self::OpenCodeSolMedium,
             assistant::AgentModel::OpenCodeSolHigh => Self::OpenCodeSolHigh,
@@ -1079,11 +1033,6 @@ impl From<AgentModelChoice> for assistant::AgentModel {
             AgentModelChoice::CustomLuna6High => Self::CustomLuna6High,
             AgentModelChoice::CustomLuna6Xhigh => Self::CustomLuna6Xhigh,
             AgentModelChoice::CustomLuna6Max => Self::CustomLuna6Max,
-            AgentModelChoice::CustomLunaLow => Self::CustomLunaLow,
-            AgentModelChoice::CustomLuna56Medium => Self::CustomLuna56Medium,
-            AgentModelChoice::CustomLuna56High => Self::CustomLuna56High,
-            AgentModelChoice::CustomLuna56Xhigh => Self::CustomLuna56Xhigh,
-            AgentModelChoice::CustomLuna56Max => Self::CustomLuna56Max,
             AgentModelChoice::OpenCodeSolLow => Self::OpenCodeSolLow,
             AgentModelChoice::OpenCodeSolMedium => Self::OpenCodeSolMedium,
             AgentModelChoice::OpenCodeSolHigh => Self::OpenCodeSolHigh,
@@ -1531,42 +1480,6 @@ mod tests {
                 "custom_provider",
             ),
             (
-                Wire::CustomLuna56None,
-                Domain::CustomLuna56None,
-                "custom-luna56-none",
-                "custom_provider",
-            ),
-            (
-                Wire::CustomLunaLow,
-                Domain::CustomLunaLow,
-                "custom-luna-low",
-                "custom_provider",
-            ),
-            (
-                Wire::CustomLuna56Medium,
-                Domain::CustomLuna56Medium,
-                "custom-luna56-medium",
-                "custom_provider",
-            ),
-            (
-                Wire::CustomLuna56High,
-                Domain::CustomLuna56High,
-                "custom-luna56-high",
-                "custom_provider",
-            ),
-            (
-                Wire::CustomLuna56Xhigh,
-                Domain::CustomLuna56Xhigh,
-                "custom-luna56-xhigh",
-                "custom_provider",
-            ),
-            (
-                Wire::CustomLuna56Max,
-                Domain::CustomLuna56Max,
-                "custom-luna56-max",
-                "custom_provider",
-            ),
-            (
                 Wire::OpenCodeSolLow,
                 Domain::OpenCodeSolLow,
                 "opencode-sol-low",
@@ -1869,10 +1782,7 @@ mod tests {
     fn model_choices_use_exact_kebab_case_names() {
         for (model, name) in [
             (assistant::InstantModel::CustomLunaNone, "custom-luna-none"),
-            (
-                assistant::InstantModel::CustomLuna56None,
-                "custom-luna56-none",
-            ),
+            (assistant::InstantModel::CustomLuna6Low, "custom-luna6-low"),
         ] {
             let choice = InstantModelChoice::from(model);
             assert_eq!(serde_json::to_value(choice).unwrap(), name);
@@ -1887,7 +1797,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::from_str::<AgentModelChoice>("\"custom-luna-low\"").unwrap(),
-            AgentModelChoice::CustomLunaLow
+            AgentModelChoice::CustomLuna6Low
         );
     }
 

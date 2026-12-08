@@ -96,7 +96,7 @@ class AssistantEngineTest {
         var policyReads = 0
         val instance = AssistantEngine(store, actor, AssistantRequestWorker(warm, native), { "" },
             object : AssistantModelStorage {
-                override fun read(): String { modelReads++; return "custom-luna-none" }
+                override fun read(): String { modelReads++; return "custom-luna56-high" }
                 override fun write(value: String) = Unit
             }, policies = object : AssistantPolicyStorage {
                 override fun read(): AssistantPolicy { policyReads++; return AssistantPolicy(webEnabled = false) }
@@ -111,10 +111,11 @@ class AssistantEngineTest {
         assertEquals(1, modelReads)
         assertEquals(1, policyReads)
         assertTrue(instance.snapshot().contextReady)
-        assertEquals("custom-luna-none", instance.snapshot().model)
+        assertEquals("custom-luna6-high", instance.snapshot().model)
+        assertNull(instance.snapshot().error)
         assertFalse(instance.snapshot().webEnabled)
         warm.drain()
-        assertEquals(listOf(Triple("custom-luna-none", "", false)), native.prewarmedWeb)
+        assertEquals(listOf(Triple("custom-luna6-high", "", false)), native.prewarmedWeb)
     }
 
     @Test fun failedBootstrapCannotBeRevivedByQueuedCommands() {
@@ -273,7 +274,6 @@ class AssistantEngineTest {
         val expectedCustom = setOf(
             "custom-sol-low", "custom-sol-medium", "custom-sol-high", "custom-sol-xhigh", "custom-sol-max",
             "custom-luna-none", "custom-luna6-low", "custom-luna6-medium", "custom-luna6-high", "custom-luna6-xhigh", "custom-luna6-max",
-            "custom-luna56-none", "custom-luna-low", "custom-luna56-medium", "custom-luna56-high", "custom-luna56-xhigh", "custom-luna56-max"
         )
         val expectedOptional = setOf(
             "gemini-nano", "agy-argon-low", "agy-argon-medium", "agy-argon-high",
@@ -1374,14 +1374,14 @@ class AssistantEngineTest {
         assertEquals("Synthetic old draft", state.draft)
     }
     @Test fun modelAndDraftChangesAreLockedWhileProviderOwnerIsUnsettled() {
-        prepare(); engine.selectModel("custom-luna-low"); engine.setDraft("Synthetic replacement"); io.drain()
+        prepare(); engine.selectModel("custom-luna6-low"); engine.setDraft("Synthetic replacement"); io.drain()
         assertEquals("custom-sol-high", state.model)
         assertEquals("Synthetic question", state.draft)
-        settle(); engine.selectModel("custom-luna-low"); io.drain()
-        assertEquals("custom-luna-low", models.model)
+        settle(); engine.selectModel("custom-luna6-low"); io.drain()
+        assertEquals("custom-luna6-low", models.model)
         engine.selectModel("unsupported-model"); io.drain()
         assertEquals("unsupported_model", state.error)
-        assertEquals("custom-luna-low", state.model)
+        assertEquals("custom-luna6-low", state.model)
     }
     @Test fun duplicateSendAndQueuedSendAfterStopCannotLaunchAnotherProvider() {
         prepare(); engine.send(); io.drain(); settle()
@@ -1678,14 +1678,14 @@ class AssistantEngineTest {
 
     @Test fun commandCallbacksObserveSerializedSuccessAndFailureNotImmediateStaleState() {
         val replies = mutableListOf<AssistantState>()
-        engine.selectModel("custom-luna-low") { replies += it }
+        engine.selectModel("custom-luna6-low") { replies += it }
         assertTrue(replies.isEmpty())
         io.drain()
-        assertEquals("custom-luna-low", replies.single().model)
+        assertEquals("custom-luna6-low", replies.single().model)
         engine.selectModel("unsupported-model") { replies += it }
         io.drain()
         assertEquals("unsupported_model", replies.last().error)
-        assertEquals("custom-luna-low", replies.last().model)
+        assertEquals("custom-luna6-low", replies.last().model)
         engine.newConversation { replies += it }
         io.drain()
         assertNotNull(replies.last().conversation)
@@ -1894,16 +1894,16 @@ class AssistantEngineTest {
             provider.prewarmedWeb,
         )
         provider.prewarmedWeb.clear()
-        engine.selectModel("custom-luna-low"); io.drain(); providerQueue.drain()
+        engine.selectModel("custom-luna6-low"); io.drain(); providerQueue.drain()
         assertEquals(
-            listOf(Triple("custom-luna-low", "/synthetic/private/codex-auth.json", true)),
+            listOf(Triple("custom-luna6-low", "/synthetic/private/codex-auth.json", true)),
             provider.prewarmedWeb,
         )
         provider.prewarmedWeb.clear()
         engine.resume(reconcile = false); io.drain()
         engine.newConversation(); io.drain(); providerQueue.drain()
         assertEquals(
-            listOf(Triple("custom-luna-low", "/synthetic/private/codex-auth.json", true)),
+            listOf(Triple("custom-luna6-low", "/synthetic/private/codex-auth.json", true)),
             provider.prewarmedWeb,
         )
     }

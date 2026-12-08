@@ -24,6 +24,15 @@ class PhonePreferencesTest {
         repeat(3) { assertEquals("dark", preferences.read("custom-sol-high").getString("ui_theme")) }
         assertEquals(initializedReads, reads)
     }
+    @Test fun savedLegacyLunaChoicesKeepTheirReasoningEffort() {
+        val storage = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("synthetic-luna-migration", 0)
+        assertTrue(storage.edit().putString("deep", "custom-luna56-medium").putString("review", "custom-luna-low").commit())
+        val preferences = PhonePreferences(storage).apply { initialize() }
+        val snapshot = preferences.read("custom-sol-high")
+        assertEquals("custom-luna6-medium", snapshot.getString("deep"))
+        assertEquals("custom-luna6-low", snapshot.getString("review"))
+        PhonePreferences.validate(snapshot)
+    }
     @Test fun pendingCommitAndRollbackNeverBlockReadersOrPublishFailedValues() {
         for (succeed in listOf(true, false)) {
             val real = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("synthetic-presentation", 0)
@@ -107,7 +116,7 @@ class PhonePreferencesTest {
         assertThrows(AssistantPhoneFailure::class.java) { preferences.read("custom-sol-high") }
     }
     @Test fun retainsAllLegacyKeysAndEnumSpellings() {
-        val value = PhonePreferences.defaults().put("deep", "custom-luna-low").put("review", "custom-luna-low").put("ui_text_size", "extra_large")
+        val value = PhonePreferences.defaults().put("deep", "custom-luna6-low").put("review", "custom-luna6-low").put("ui_text_size", "extra_large")
         PhonePreferences.validate(value)
         assertEquals(17, value.length())
         assertFalse(value.getBoolean("fast_mode"))

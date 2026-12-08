@@ -1366,7 +1366,7 @@ describe('Android App lifecycle', () => {
     const snapshot = { ...appSnapshot(), model_options: [
       { id: 'custom-sol-high', label: 'Synthetic Sol High', available: true, unavailable_reason: null },
       { id: 'custom-luna-none', label: 'Synthetic Luna None', available: false, unavailable_reason: 'Synthetic model unavailable' },
-      { id: 'custom-luna-low', label: 'Synthetic Luna Low', available: true, unavailable_reason: null },
+      { id: 'custom-luna6-low', label: 'Synthetic Luna Low', available: true, unavailable_reason: null },
     ] }
     window.__TAURI_INTERNALS__ = { invoke: async (command) => {
       if (command === 'get_app_snapshot') return snapshot
@@ -1383,7 +1383,7 @@ describe('Android App lifecycle', () => {
       const select = container.querySelector<HTMLSelectElement>(`#${id}`)!
       expect(select).not.toBeNull()
       expect(Array.from(select.options).map((option) => option.value)).toEqual([
-        'custom-sol-high', 'custom-luna-none', 'custom-luna-low',
+        'custom-sol-high', 'custom-luna-none', 'custom-luna6-low',
       ])
       const unavailable = select.querySelector<HTMLOptionElement>('[value="custom-luna-none"]')!
       expect(unavailable.disabled).toBe(true)
@@ -1874,7 +1874,7 @@ function appSnapshot(transcript: readonly Record<string, unknown>[] = []): Recor
     capabilities: capabilities(),
     model_options: [
       { id: 'custom-sol-high', label: 'Sol High', available: true, unavailable_reason: null },
-      { id: 'custom-luna-low', label: 'Luna Low', available: true, unavailable_reason: null },
+      { id: 'custom-luna6-low', label: 'Luna Low', available: true, unavailable_reason: null },
     ],
     preferences: {
       instant: 'custom-sol-high',

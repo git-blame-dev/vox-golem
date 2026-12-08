@@ -41,7 +41,7 @@ fn pool_reuses_normalized_transport_with_fresh_config_and_replaces_incompatible_
     let first = pool.client_for(config.clone()).unwrap();
     let mut fresh = config.clone();
     fresh.endpoint = " HTTP://127.0.0.1:43210/responses ".into();
-    fresh.model = CustomOpenAiModel::LunaLow;
+    fresh.model = CustomOpenAiModel::Luna6Low;
     fresh.auth_path = PathBuf::from("/synthetic/new-auth.json");
     fresh.idle_timeout = Duration::from_secs(7);
     fresh.total_timeout = Duration::from_secs(11);

@@ -197,7 +197,7 @@ describe('App', () => {
     const settings = container.querySelector<HTMLSelectElement>('#assistantInstantSelect')!
     expect(settings.value).toBe('custom-luna-none')
     expect(settings.disabled).toBe(true)
-    await act(async () => { setSelectValue(settings, 'custom-luna-low'); await Promise.resolve() })
+    await act(async () => { setSelectValue(settings, 'custom-luna6-low'); await Promise.resolve() })
     expect(calls.filter((command) => command === 'set_assistant_settings')).toHaveLength(1)
     await act(async () => { rejectWrite(new Error('Synthetic settings failure')); await Promise.resolve() })
     expect(inline.value).toBe('custom-sol-high')
@@ -657,7 +657,7 @@ describe('App', () => {
         if (command === 'get_app_snapshot') return appSnapshot([], { instant: 'custom-sol-high' }, {
           model_options: [
             { id: 'custom-sol-high', label: 'Custom Sol', available: true, unavailable_reason: null },
-            { id: 'custom-luna-low', label: 'Custom Luna', available: false, unavailable_reason: 'Luna is not supported' },
+            { id: 'custom-luna6-low', label: 'Custom Luna', available: false, unavailable_reason: 'Luna is not supported' },
           ],
         })
         if (command === 'get_startup_state') return readyStartupState()
@@ -672,7 +672,7 @@ describe('App', () => {
       await Promise.resolve()
     })
     const sol = container.querySelector<HTMLOptionElement>('#assistantInstantSelect option[value="custom-sol-high"]')
-    const luna = container.querySelector<HTMLOptionElement>('#assistantInstantSelect option[value="custom-luna-low"]')
+    const luna = container.querySelector<HTMLOptionElement>('#assistantInstantSelect option[value="custom-luna6-low"]')
     expect(sol?.disabled).toBe(false)
     expect(luna?.disabled).toBe(true)
     expect(luna?.title).toBe('Luna is not supported')
@@ -1741,7 +1741,7 @@ describe('App', () => {
                 capabilities: expiredCapabilities,
                 model_options: [
                   { id: 'custom-sol-high', label: 'Sol High', available: false, unavailable_reason: 'OpenCode authentication has expired' },
-                  { id: 'custom-luna-low', label: 'Luna Low', available: false, unavailable_reason: 'OpenCode authentication has expired' },
+                  { id: 'custom-luna6-low', label: 'Luna Low', available: false, unavailable_reason: 'OpenCode authentication has expired' },
                 ],
               })
         }

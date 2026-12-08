@@ -8449,16 +8449,6 @@ fn instant_telemetry_identity(
             telemetry::Model::Luna6,
             telemetry::InferenceProvider::Remote,
         ),
-        InstantModel::CustomLuna56None
-        | InstantModel::CustomLunaLow
-        | InstantModel::CustomLuna56Medium
-        | InstantModel::CustomLuna56High
-        | InstantModel::CustomLuna56Xhigh
-        | InstantModel::CustomLuna56Max => (
-            telemetry::Provider::Custom,
-            telemetry::Model::Luna56,
-            telemetry::InferenceProvider::Remote,
-        ),
         InstantModel::OpenCodeSolLow
         | InstantModel::OpenCodeSolMedium
         | InstantModel::OpenCodeSolHigh
@@ -8475,7 +8465,7 @@ fn instant_telemetry_identity(
         | InstantModel::OpenCodeLunaXhigh
         | InstantModel::OpenCodeLunaMax => (
             telemetry::Provider::OpenCode,
-            telemetry::Model::Luna56,
+            telemetry::Model::Luna6,
             telemetry::InferenceProvider::Remote,
         ),
     }
@@ -8508,15 +8498,6 @@ fn agent_telemetry_identity(
             telemetry::Model::Luna6,
             telemetry::InferenceProvider::Remote,
         ),
-        AgentModel::CustomLunaLow
-        | AgentModel::CustomLuna56Medium
-        | AgentModel::CustomLuna56High
-        | AgentModel::CustomLuna56Xhigh
-        | AgentModel::CustomLuna56Max => (
-            telemetry::Provider::Custom,
-            telemetry::Model::Luna56,
-            telemetry::InferenceProvider::Remote,
-        ),
         AgentModel::OpenCodeSolLow
         | AgentModel::OpenCodeSolMedium
         | AgentModel::OpenCodeSolHigh
@@ -8532,7 +8513,7 @@ fn agent_telemetry_identity(
         | AgentModel::OpenCodeLunaXhigh
         | AgentModel::OpenCodeLunaMax => (
             telemetry::Provider::OpenCode,
-            telemetry::Model::Luna56,
+            telemetry::Model::Luna6,
             telemetry::InferenceProvider::Remote,
         ),
     }
@@ -10409,12 +10390,6 @@ fn custom_openai_model_for_instant(
         InstantModel::CustomLuna6High => Some(CustomOpenAiModel::Luna6High),
         InstantModel::CustomLuna6Xhigh => Some(CustomOpenAiModel::Luna6Xhigh),
         InstantModel::CustomLuna6Max => Some(CustomOpenAiModel::Luna6Max),
-        InstantModel::CustomLuna56None => Some(CustomOpenAiModel::Luna56None),
-        InstantModel::CustomLunaLow => Some(CustomOpenAiModel::LunaLow),
-        InstantModel::CustomLuna56Medium => Some(CustomOpenAiModel::Luna56Medium),
-        InstantModel::CustomLuna56High => Some(CustomOpenAiModel::Luna56High),
-        InstantModel::CustomLuna56Xhigh => Some(CustomOpenAiModel::Luna56Xhigh),
-        InstantModel::CustomLuna56Max => Some(CustomOpenAiModel::Luna56Max),
         InstantModel::LocalFast
         | InstantModel::LocalQuality
         | InstantModel::OpenCodeSolLow
@@ -10447,11 +10422,6 @@ fn custom_openai_model_for_agent(
         AgentModel::CustomLuna6High => Some(CustomOpenAiModel::Luna6High),
         AgentModel::CustomLuna6Xhigh => Some(CustomOpenAiModel::Luna6Xhigh),
         AgentModel::CustomLuna6Max => Some(CustomOpenAiModel::Luna6Max),
-        AgentModel::CustomLunaLow => Some(CustomOpenAiModel::LunaLow),
-        AgentModel::CustomLuna56Medium => Some(CustomOpenAiModel::Luna56Medium),
-        AgentModel::CustomLuna56High => Some(CustomOpenAiModel::Luna56High),
-        AgentModel::CustomLuna56Xhigh => Some(CustomOpenAiModel::Luna56Xhigh),
-        AgentModel::CustomLuna56Max => Some(CustomOpenAiModel::Luna56Max),
         AgentModel::OpenCodeSolLow
         | AgentModel::OpenCodeSolMedium
         | AgentModel::OpenCodeSolHigh
@@ -10494,13 +10464,7 @@ fn opencode_model_for_instant(
         | InstantModel::CustomLuna6Medium
         | InstantModel::CustomLuna6High
         | InstantModel::CustomLuna6Xhigh
-        | InstantModel::CustomLuna6Max
-        | InstantModel::CustomLuna56None
-        | InstantModel::CustomLunaLow
-        | InstantModel::CustomLuna56Medium
-        | InstantModel::CustomLuna56High
-        | InstantModel::CustomLuna56Xhigh
-        | InstantModel::CustomLuna56Max => None,
+        | InstantModel::CustomLuna6Max => None,
     }
 }
 
@@ -10529,12 +10493,7 @@ fn opencode_model_for_agent(
         | AgentModel::CustomLuna6Medium
         | AgentModel::CustomLuna6High
         | AgentModel::CustomLuna6Xhigh
-        | AgentModel::CustomLuna6Max
-        | AgentModel::CustomLunaLow
-        | AgentModel::CustomLuna56Medium
-        | AgentModel::CustomLuna56High
-        | AgentModel::CustomLuna56Xhigh
-        | AgentModel::CustomLuna56Max => None,
+        | AgentModel::CustomLuna6Max => None,
     }
 }
 
@@ -11933,12 +11892,12 @@ fn apply_opencode_startup_failure(
             InstantChoicePayload::OpenCodeSolHigh => InstantChoicePayload::CustomSolHigh,
             InstantChoicePayload::OpenCodeSolXhigh => InstantChoicePayload::CustomSolXhigh,
             InstantChoicePayload::OpenCodeSolMax => InstantChoicePayload::CustomSolMax,
-            InstantChoicePayload::OpenCodeLunaNone => InstantChoicePayload::CustomLuna56None,
-            InstantChoicePayload::OpenCodeLunaLow => InstantChoicePayload::CustomLunaLow,
-            InstantChoicePayload::OpenCodeLunaMedium => InstantChoicePayload::CustomLuna56Medium,
-            InstantChoicePayload::OpenCodeLunaHigh => InstantChoicePayload::CustomLuna56High,
-            InstantChoicePayload::OpenCodeLunaXhigh => InstantChoicePayload::CustomLuna56Xhigh,
-            InstantChoicePayload::OpenCodeLunaMax => InstantChoicePayload::CustomLuna56Max,
+            InstantChoicePayload::OpenCodeLunaNone => InstantChoicePayload::CustomLunaNone,
+            InstantChoicePayload::OpenCodeLunaLow => InstantChoicePayload::CustomLuna6Low,
+            InstantChoicePayload::OpenCodeLunaMedium => InstantChoicePayload::CustomLuna6Medium,
+            InstantChoicePayload::OpenCodeLunaHigh => InstantChoicePayload::CustomLuna6High,
+            InstantChoicePayload::OpenCodeLunaXhigh => InstantChoicePayload::CustomLuna6Xhigh,
+            InstantChoicePayload::OpenCodeLunaMax => InstantChoicePayload::CustomLuna6Max,
             choice => choice,
         };
         settings.deep = match settings.deep {
@@ -11947,11 +11906,11 @@ fn apply_opencode_startup_failure(
             AgentChoicePayload::OpenCodeSolHigh => AgentChoicePayload::CustomSolHigh,
             AgentChoicePayload::OpenCodeSolXhigh => AgentChoicePayload::CustomSolXhigh,
             AgentChoicePayload::OpenCodeSolMax => AgentChoicePayload::CustomSolMax,
-            AgentChoicePayload::OpenCodeLunaLow => AgentChoicePayload::CustomLunaLow,
-            AgentChoicePayload::OpenCodeLunaMedium => AgentChoicePayload::CustomLuna56Medium,
-            AgentChoicePayload::OpenCodeLunaHigh => AgentChoicePayload::CustomLuna56High,
-            AgentChoicePayload::OpenCodeLunaXhigh => AgentChoicePayload::CustomLuna56Xhigh,
-            AgentChoicePayload::OpenCodeLunaMax => AgentChoicePayload::CustomLuna56Max,
+            AgentChoicePayload::OpenCodeLunaLow => AgentChoicePayload::CustomLuna6Low,
+            AgentChoicePayload::OpenCodeLunaMedium => AgentChoicePayload::CustomLuna6Medium,
+            AgentChoicePayload::OpenCodeLunaHigh => AgentChoicePayload::CustomLuna6High,
+            AgentChoicePayload::OpenCodeLunaXhigh => AgentChoicePayload::CustomLuna6Xhigh,
+            AgentChoicePayload::OpenCodeLunaMax => AgentChoicePayload::CustomLuna6Max,
             choice => choice,
         };
         settings.review = match settings.review {
@@ -11960,11 +11919,11 @@ fn apply_opencode_startup_failure(
             AgentChoicePayload::OpenCodeSolHigh => AgentChoicePayload::CustomSolHigh,
             AgentChoicePayload::OpenCodeSolXhigh => AgentChoicePayload::CustomSolXhigh,
             AgentChoicePayload::OpenCodeSolMax => AgentChoicePayload::CustomSolMax,
-            AgentChoicePayload::OpenCodeLunaLow => AgentChoicePayload::CustomLunaLow,
-            AgentChoicePayload::OpenCodeLunaMedium => AgentChoicePayload::CustomLuna56Medium,
-            AgentChoicePayload::OpenCodeLunaHigh => AgentChoicePayload::CustomLuna56High,
-            AgentChoicePayload::OpenCodeLunaXhigh => AgentChoicePayload::CustomLuna56Xhigh,
-            AgentChoicePayload::OpenCodeLunaMax => AgentChoicePayload::CustomLuna56Max,
+            AgentChoicePayload::OpenCodeLunaLow => AgentChoicePayload::CustomLuna6Low,
+            AgentChoicePayload::OpenCodeLunaMedium => AgentChoicePayload::CustomLuna6Medium,
+            AgentChoicePayload::OpenCodeLunaHigh => AgentChoicePayload::CustomLuna6High,
+            AgentChoicePayload::OpenCodeLunaXhigh => AgentChoicePayload::CustomLuna6Xhigh,
+            AgentChoicePayload::OpenCodeLunaMax => AgentChoicePayload::CustomLuna6Max,
             choice => choice,
         };
     } else {
@@ -15623,7 +15582,7 @@ mod tests {
             AssistantSettingsPayload {
                 instant: InstantChoicePayload::CustomSolHigh,
                 deep: AgentChoicePayload::OpenCodeSolHigh,
-                review: AgentChoicePayload::CustomLunaLow,
+                review: AgentChoicePayload::CustomLuna6Low,
                 deep_enabled: true,
                 review_enabled: false,
                 prefetch: true,
@@ -17894,7 +17853,7 @@ mod tests {
             InstantModel::CustomSolHigh,
             InstantModel::CustomSolLow,
             InstantModel::CustomLunaNone,
-            InstantModel::CustomLunaLow,
+            InstantModel::CustomLuna6Low,
         ] {
             let state = build_nonfatal_config_error_app_state(
                 default_voice_pipeline_config(),
@@ -20012,7 +19971,7 @@ mod tests {
         let key = PrefetchKey {
             prompt: String::from("refuse"),
             history: Vec::new(),
-            model: voxgolem_core::assistant::InstantModel::CustomLunaLow,
+            model: voxgolem_core::assistant::InstantModel::CustomLuna6Low,
             context: Default::default(),
         };
         let cache = Mutex::new(Some(PrefetchEntry {
@@ -20441,7 +20400,7 @@ mod tests {
         );
         assert_eq!(reconciled.instant, InstantChoicePayload::CustomSolHigh);
         assert_eq!(reconciled.deep, AgentChoicePayload::CustomSolHigh);
-        assert_eq!(reconciled.review, AgentChoicePayload::CustomLunaLow);
+        assert_eq!(reconciled.review, AgentChoicePayload::CustomLuna6Low);
         assert!(reconciled.deep_enabled);
         assert!(reconciled.review_enabled);
         assert!(with_custom.iter().any(|capability| {
@@ -20463,7 +20422,7 @@ mod tests {
             },
             String::from("OpenCode failed"),
         );
-        assert_eq!(reconciled.instant, InstantChoicePayload::CustomLunaLow);
+        assert_eq!(reconciled.instant, InstantChoicePayload::CustomLuna6Low);
     }
 
     fn opencode_startup_test_state(settings: AssistantSettingsPayload) -> super::AppState {
@@ -21436,7 +21395,7 @@ mod tests {
         assert_eq!(
             state.assistant_settings,
             Some(AssistantSettingsPayload {
-                instant: InstantChoicePayload::CustomLunaLow,
+                instant: InstantChoicePayload::CustomLuna6Low,
                 deep: AgentChoicePayload::OpenCodeSolHigh,
                 review: AgentChoicePayload::CustomSolHigh,
                 deep_enabled: true,
@@ -21552,7 +21511,7 @@ mod tests {
             speech_language: super::validated_ipc_text("synthetic-language"),
             speech_tts_provider: super::validated_ipc_text("synthetic-tts"),
             speech_tts_voice: super::validated_ipc_text("synthetic-voice"),
-            instant: voxgolem_core::ipc::InstantModelChoice::CustomLunaLow,
+            instant: voxgolem_core::ipc::InstantModelChoice::CustomLuna6Low,
             deep: voxgolem_core::ipc::AgentModelChoice::CustomSolHigh,
             review: voxgolem_core::ipc::AgentModelChoice::OpenCodeLunaLow,
             deep_enabled: true,
@@ -21586,7 +21545,7 @@ mod tests {
                 ui_text_size: Some(UiTextSizePayload::ExtraLarge),
                 ui_theme: Some(UiThemePayload::Dark),
                 assistant_settings: Some(AssistantSettingsPayload {
-                    instant: InstantChoicePayload::CustomLunaLow,
+                    instant: InstantChoicePayload::CustomLuna6Low,
                     deep: AgentChoicePayload::CustomSolHigh,
                     review: AgentChoicePayload::OpenCodeLunaLow,
                     deep_enabled: true,

@@ -1167,7 +1167,7 @@ mod tests {
             "custom-sol-high",
             "custom-sol-low",
             "custom-luna-none",
-            "custom-luna-low",
+            "custom-luna6-low",
         ]
         .into_iter()
         .flat_map(|model| {
@@ -2060,7 +2060,7 @@ mod tests {
             ("custom-sol-high", CustomOpenAiModel::SolHigh),
             ("custom-sol-low", CustomOpenAiModel::SolLow),
             ("custom-luna-none", CustomOpenAiModel::LunaNone),
-            ("custom-luna-low", CustomOpenAiModel::LunaLow),
+            ("custom-luna6-low", CustomOpenAiModel::Luna6Low),
         ] {
             let config = prewarm_model_config(model, "/synthetic/private/auth.json").unwrap();
             assert_eq!(config.model, expected);
@@ -2073,7 +2073,7 @@ mod tests {
             assert!(prewarm_model_config(rejected_model, "/synthetic/private/auth.json").is_none());
         }
         for rejected_path in ["", "relative/auth.json", "/synthetic/../auth.json"] {
-            assert!(prewarm_model_config("custom-luna-low", rejected_path).is_none());
+            assert!(prewarm_model_config("custom-luna6-low", rejected_path).is_none());
         }
     }
 

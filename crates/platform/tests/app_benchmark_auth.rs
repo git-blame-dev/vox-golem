@@ -36,7 +36,7 @@ fn offline_benchmark_auth_owner_preserves_generation_fence() {
     ));
     let config = CustomOpenAiConfig {
         endpoint: "http://127.0.0.1:9/v1/responses".into(),
-        model: CustomOpenAiModel::LunaLow,
+        model: CustomOpenAiModel::Luna6Low,
         ..CustomOpenAiConfig::default()
     };
     let client = CustomOpenAiClient::new(config.clone()).expect("loopback generation config");

@@ -14,12 +14,12 @@ describe('assistant settings contract', () => {
   })
   it('has safe defaults', () => expect(DEFAULT_ASSISTANT_SETTINGS).toEqual({ instant: 'local-fast', deep: 'opencode-sol-high', review: 'opencode-sol-high', deepEnabled: false, reviewEnabled: false, prefetch: false, completion: true, fastMode: false, webEnabled: true, speechNetworkFallback: true, speechLanguage: '', speechTtsProvider: '', speechTtsVoice: '' }))
   it('labels every choice with its provider', () => {
-    expect(instantOptions(all)).toHaveLength(43); expect(deepOptions(all)).toHaveLength(37); expect(reviewOptions(all)).toHaveLength(37)
+    expect(instantOptions(all)).toHaveLength(37); expect(deepOptions(all)).toHaveLength(32); expect(reviewOptions(all)).toHaveLength(32)
     expect(instantOptions(all).map((x) => x.value)).toContain('custom-luna-none')
   })
   it('reports unavailable providers', () => expect(deepOptions({ ...all, custom: false, openCode: false }).filter((x) => !x.available).every((x) => x.reason)).toBe(true))
   it('strictly parses and serializes backend payloads', () => {
-    const value = parseAssistantSettings({ instant: 'local-fast', deep: 'opencode-sol-high', review: 'custom-luna-low', deep_enabled: true, review_enabled: false, prefetch: true, completion: false })
+    const value = parseAssistantSettings({ instant: 'local-fast', deep: 'opencode-sol-high', review: 'custom-luna6-low', deep_enabled: true, review_enabled: false, prefetch: true, completion: false })
     expect(serializeAssistantSettings(value)).toMatchObject({ deep_enabled: true, review_enabled: false, fast_mode: false })
     expect(() => parseAssistantSettings({})).toThrow()
     expect(() => parseAssistantSettings({ instant: 'local-balanced', deep: 'opencode-sol-high', review: 'opencode-sol-high', deep_enabled: false, review_enabled: false, prefetch: false, completion: true })).toThrow()
@@ -39,7 +39,7 @@ describe('assistant settings contract', () => {
     expect(deepOptions(all).map((option) => option.value)).not.toContain('custom-luna-none')
   })
   it('round-trips direct GPT-6 Luna None and keeps it Instant-only', () => {
-    const payload = { instant: 'custom-luna-none', deep: 'custom-sol-high', review: 'custom-luna-low', deep_enabled: false, review_enabled: false, prefetch: true, completion: true }
+    const payload = { instant: 'custom-luna-none', deep: 'custom-sol-high', review: 'custom-luna6-low', deep_enabled: false, review_enabled: false, prefetch: true, completion: true }
     expect(serializeAssistantSettings(parseAssistantSettings(payload))).toEqual({ ...payload, fast_mode: false, web_enabled: true, speech_network_fallback: true, speech_language: '', speech_tts_provider: '', speech_tts_voice: '' })
     expect(instantOptions(all).find((option) => option.value === payload.instant)).toMatchObject({ available: true, description: 'Direct Custom connection; reasoning disabled' })
     expect(instantOptions({ ...all, custom: false }).find((option) => option.value === payload.instant)?.available).toBe(false)
