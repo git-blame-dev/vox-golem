@@ -116,12 +116,7 @@ class CaptureNativeExitTest {
         try {
             val activity = controller.get()
             awaitCaptureIdle(activity)
-            val repository = ReflectionHelpers.getField<Lazy<Any>>(activity, "repository\$delegate").value
-            val shared = ReflectionHelpers.getField<CaptureRepository>(repository, "shared")
-            val monitor = ReflectionHelpers.getField<Any>(shared, "monitor")
-            // Hold the real lookup pending while Home retires its generation. Without
-            // this barrier, Robolectric lifecycle calls can drain a completed lookup.
-            synchronized(monitor) {
+            withStartLookupBlocked(activity) {
                 activity.requestStart()
                 assertTrue(activity.commandsPending)
                 assertTrue(commands().isEmpty())
@@ -160,8 +155,12 @@ class CaptureNativeExitTest {
         try {
             val activity = controller.get()
             awaitCaptureIdle(activity)
-            activity.requestStart()
-            activity.stopCapture()
+            withStartLookupBlocked(activity) {
+                activity.requestStart()
+                assertTrue(activity.commandsPending)
+                assertTrue(commands().isEmpty())
+                activity.stopCapture()
+            }
             awaitCaptureIdle(activity)
             assertEquals(listOf(CaptureService.ACTION_STOP), commands().map { it.action })
             assertNull(activity.presentation.savedFeedbackCaptureId)
@@ -226,6 +225,14 @@ class CaptureNativeExitTest {
             repository.update(id) { it.copy(captureState = CaptureState.INTERRUPTED) }
             controller.pause().stop().destroy()
         }
+    }
+
+    // Hold the real lookup until the user action retires its generation.
+    private fun withStartLookupBlocked(activity: CaptureActivity, action: () -> Unit) {
+        val repository = ReflectionHelpers.getField<Lazy<Any>>(activity, "repository\$delegate").value
+        val shared = ReflectionHelpers.getField<CaptureRepository>(repository, "shared")
+        val monitor = ReflectionHelpers.getField<Any>(shared, "monitor")
+        synchronized(monitor, action)
     }
 
     private fun commands(): List<Intent> = buildList {
