@@ -69,7 +69,7 @@ jobs:
             '49471b9debdee4751ebb4caf6b705cc4c678eebfaecefbe56362258893f85859' 'nsis-common_3.09-4ubuntu1_all.deb' \
             '9e061bef1a8b611aeb2ea76d9a3bd7722b960ca1a9dff8e38d2ab51e5a8f5e5b' 'nsis_3.09-4ubuntu1_amd64.deb' | sha256sum -c -
           sudo apt-get install -y ./nsis-common_3.09-4ubuntu1_all.deb ./nsis_3.09-4ubuntu1_amd64.deb
-          cargo install cargo-xwin --version 0.23.0 --locked
+          cargo install cargo-xwin --version 0.23.1 --locked
           cargo install tauri-cli --version 2.11.1 --locked
           printf '%s\n' '/usr/lib/llvm-19/bin' '${{ github.workspace }}/scripts/windows-cross' >> "$GITHUB_PATH"
       - name: Compute candidate identity
