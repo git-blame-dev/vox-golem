@@ -164,6 +164,8 @@ class AssistantActivityTest {
         assertEquals(AssistantSpeechRemedy.REPLY_VOICE, assistantSpeechRemedy("local_voice_unavailable", false))
         assertEquals(AssistantSpeechRemedy.GOOGLE_SPEECH_APP, assistantSpeechRemedy("local_language_unavailable", true))
         assertNull(assistantSpeechRemedy("recognition_error_12", false))
+        assertNull(assistantSpeechRemedy("on_device_recognition_unavailable", false))
+        assertTrue(assistantVoiceErrorText("on_device_recognition_unavailable").contains("Typing remains available"))
     }
 
     @Test fun talkLaunchRetainsAdmissionUntilContextHydrationThenPrecedesHistoryWithoutResumeProjection() {
@@ -1277,7 +1279,6 @@ class AssistantActivityTest {
         assertEquals(0, activity.synthetic.sends)
         activity.editDraft()
         assertEquals(1, activity.audio.stops)
-        assertTrue(assistantVoiceErrorText("on_device_recognition_unavailable").contains("offline language"))
         controller.pause().stop().destroy()
     }
     @Test fun nativeDismissalPreservesDraftRetiresVoiceAndRejectsLatePermission() {
