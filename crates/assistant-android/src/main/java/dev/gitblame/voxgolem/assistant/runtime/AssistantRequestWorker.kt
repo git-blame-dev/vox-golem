@@ -2,6 +2,7 @@ package dev.gitblame.voxgolem.assistant.runtime
 
 import java.util.concurrent.Executor
 import dev.gitblame.voxgolem.assistant.AssistantTiming
+import dev.gitblame.voxgolem.assistant.AssistantTiming.Operation
 import dev.gitblame.voxgolem.assistant.AssistantTiming.Stage
 
 interface AssistantRequestListener {
@@ -59,6 +60,7 @@ class AssistantRequestWorker(
                     val fileAccess = lazy { openFolder?.invoke {
                         synchronized(lock) { active === request && !request.cancelled && !request.returned }
                     } }
+                    var fileTiming: AssistantTiming? = null
                     val callback = object : ProviderDeltaCallback {
                         override fun textFolder(): AssistantTextFolder? = fileAccess.value
                         override fun onRequestDispatched() = synchronized(lock) {
@@ -92,6 +94,25 @@ class AssistantRequestWorker(
                             if (active !== request || request.returned || request.cancelled) return@synchronized
                             check(AssistantToolStatuses.isValidStatus(status)) { "Invalid native tool status" }
                             check(++request.deliveredStatuses <= AssistantToolStatuses.MAX_STATUS_EVENTS) { "Native status exceeds callback budget" }
+                            if (timing?.enabled == true) {
+                                when (status) {
+                                    "Reading file", "Editing file" -> {
+                                        fileTiming?.finish(Stage.FAILED)
+                                        fileTiming = timing.fork(
+                                            if (status == "Reading file") Operation.FILE_READ else Operation.FILE_EDIT,
+                                        )
+                                    }
+                                    "File read", "File saved" -> {
+                                        fileTiming?.finish(Stage.SETTLED)
+                                        fileTiming = null
+                                        if (status == "File saved") timing.mark(Stage.FILE_SAVED)
+                                    }
+                                    "Access denied", "File operation failed", "File recovery required" -> {
+                                        fileTiming?.finish(Stage.FAILED)
+                                        fileTiming = null
+                                    }
+                                }
+                            }
                             listener.onStatus(request.id, status)
                         }
                     }
@@ -99,6 +120,9 @@ class AssistantRequestWorker(
                         native.respond(request.id, authPath, requestJson, callback)
                     } catch (_: RuntimeException) {
                         """{"status":"error","code":"internal_error"}"""
+                    }
+                    synchronized(lock) {
+                        fileTiming?.finish(if (request.cancelled) Stage.CANCELLED else Stage.FAILED)
                     }
                     if (fileAccess.isInitialized() && fileAccess.value?.saved == true) listener.onFileSaved(request.id)
                     // Shared Rust may have rotated a phone-owned refresh token during this request.
