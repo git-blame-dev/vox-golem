@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.speech.ModelDownloadListener
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognitionSupport
@@ -22,6 +23,8 @@ import dev.gitblame.voxgolem.assistant.inputtransport.AndroidLocalSuppliedAudioF
 import dev.gitblame.voxgolem.assistant.inputtransport.SuppliedAudioProviderGate
 import dev.gitblame.voxgolem.assistant.speech.SpeechServiceRequirement
 import java.util.concurrent.Executor
+
+enum class DictationDownloadResult { READY, SCHEDULED, FAILED, UNCONFIRMED }
 
 class AndroidLocalRecognizerFactory(
     private val context: Context,
@@ -112,6 +115,55 @@ class AndroidLocalRecognizerFactory(
         requireMain()
         return selectCandidates(networkFallback).ordered.firstOrNull()?.create?.invoke()
             ?: throw UnsupportedOperationException("on-device-speech-api-unavailable")
+    }
+
+    /** Requests the same offline Google language used for microphone dictation, without opening the mic. */
+    fun downloadDictationLanguage(
+        language: String,
+        onProgress: (Int) -> Unit,
+        onResult: (DictationDownloadResult) -> Unit,
+    ): AutoCloseable? {
+        requireMain()
+        if (Build.VERSION.SDK_INT < 34) return null
+        val locale = SpeechLocales.parse(language)?.toLanguageTag() ?: return null
+        val component = googleService() ?: return null
+        val sdk = runCatching { SpeechRecognizer.createSpeechRecognizer(context, component) }.getOrNull() ?: return null
+        val main = Handler(Looper.getMainLooper())
+        val timing = AssistantTiming.begin(context, Operation.RECOGNITION).also { it.mark(Stage.REQUESTED) }
+        var pending = true
+        lateinit var deadline: Runnable
+        fun retire(result: DictationDownloadResult?) {
+            if (!pending) return
+            pending = false
+            main.removeCallbacks(deadline)
+            val retired = runCatching { sdk.destroy() }.isSuccess
+            timing.finish(when {
+                !retired -> Stage.RETIREMENT_FAILED
+                result == null -> Stage.CANCELLED
+                result == DictationDownloadResult.UNCONFIRMED -> Stage.TIMED_OUT
+                result == DictationDownloadResult.FAILED -> Stage.FAILED
+                else -> Stage.SETTLED
+            })
+            if (result != null) onResult(result)
+        }
+        deadline = Runnable { retire(DictationDownloadResult.UNCONFIRMED) }
+        main.postDelayed(deadline, 60_000L)
+        try {
+            sdk.triggerModelDownload(intent(locale), Executor { main.post(it) }, object : ModelDownloadListener {
+                override fun onProgress(completedPercent: Int) {
+                    if (pending && completedPercent in 0..100) onProgress(completedPercent)
+                }
+                override fun onSuccess() = retire(DictationDownloadResult.READY)
+                override fun onScheduled() = retire(DictationDownloadResult.SCHEDULED)
+                override fun onError(error: Int) = retire(
+                    if (error == SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS) DictationDownloadResult.UNCONFIRMED
+                    else DictationDownloadResult.FAILED,
+                )
+            })
+        } catch (_: RuntimeException) {
+            main.post { retire(DictationDownloadResult.FAILED) }
+        }
+        return AutoCloseable { retire(null) }
     }
 
     private fun selectCandidates(networkFallback: Boolean): CandidateSelection {

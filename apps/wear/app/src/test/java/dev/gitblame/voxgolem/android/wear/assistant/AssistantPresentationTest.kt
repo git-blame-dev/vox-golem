@@ -1085,6 +1085,22 @@ class AssistantPresentationTest {
         assertTrue(assistantCanSend(webOff, AssistantVoiceState()))
     }
 
+    @Test fun dictationDownloadShowsProgressAndOffersMicAfterTheProviderAccepts() {
+        val pending = AssistantVoiceState(dictationDownloadPending = true, dictationDownloadProgress = 40)
+        assertEquals("Downloading dictation language · 40%", assistantDictationDownloadMessage(pending))
+        assertFalse(assistantCanRequestDictationDownload(pending))
+        val ready = AssistantVoiceState(dictationDownloadResult =
+            dev.gitblame.voxgolem.assistant.recognition.DictationDownloadResult.READY)
+        assertTrue(assistantDictationDownloadMessage(ready)!!.contains("Tap the mic"))
+        assertFalse(assistantCanRequestDictationDownload(ready))
+        val scheduled = ready.copy(dictationDownloadResult =
+            dev.gitblame.voxgolem.assistant.recognition.DictationDownloadResult.SCHEDULED)
+        assertFalse(assistantCanRequestDictationDownload(scheduled))
+        val unknown = ready.copy(dictationDownloadResult =
+            dev.gitblame.voxgolem.assistant.recognition.DictationDownloadResult.UNCONFIRMED)
+        assertTrue(assistantCanRequestDictationDownload(unknown))
+    }
+
     @Test fun localStreamCommitAndDelayedHistoryKeepOneReplyAndStableRequestKeysAndReadingAnchor() {
         val presentation = AssistantHistoryPresentation()
         val prompts = AssistantPromptPresentation()

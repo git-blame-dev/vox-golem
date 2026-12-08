@@ -62,6 +62,9 @@ data class AssistantVoiceState(
     val recordingStatus: String = "provider-proof-required",
     val missingSpeechServices: Boolean = false,
     val speechRequirementMessage: String? = null,
+    val dictationDownloadPending: Boolean = false,
+    val dictationDownloadResult: dev.gitblame.voxgolem.assistant.recognition.DictationDownloadResult? = null,
+    val dictationDownloadProgress: Int? = null,
 ) {
     val listening: Boolean get() = dictation.phase in setOf(DictationPhase.CHECKING, DictationPhase.LISTENING, DictationPhase.FINISHING)
     val active: Boolean get() = admissionPending || activeVoicePhases(dictation.phase, speech.phase, loop.phase)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
+import dev.gitblame.voxgolem.assistant.recognition.DictationDownloadResult
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -94,6 +95,8 @@ internal data class AssistantActions(
     val resetSpeechSelection: () -> Unit,
     val prepareSpeechOptions: () -> Unit = {},
     val openSpeechStore: () -> Unit = {},
+    val installReplyVoice: () -> Unit = {},
+    val downloadDictationLanguage: () -> Unit = {},
     val replyLayout: (String?) -> Unit = {},
     val replyDrawSubmitted: (String?) -> Unit = {},
     val loadConversations: (String, Int, (String?, AssistantState, String?) -> Unit) -> Unit = { _, _, _ -> },
@@ -711,13 +714,20 @@ private fun ChatScreen(
                 assistantVisibleVoiceErrors(voice).forEach { error ->
                     item(key = "voice-error:$error") {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(assistantVoiceErrorText(error), color = MaterialTheme.colorScheme.error)
-                            if (assistantIsInstallableVoiceError(error, voice)) {
-                                ActionButton(
-                                    if (voice.missingSpeechServices) "Open Play Store" else "Install voice data",
-                                    true,
-                                    actions.openSpeechStore
-                                )
+                            val remedy = assistantSpeechRemedy(error, voice.missingSpeechServices)
+                            if (remedy != AssistantSpeechRemedy.DICTATION_LANGUAGE) {
+                                Text(assistantVoiceErrorText(error), color = MaterialTheme.colorScheme.error)
+                            }
+                            when (remedy) {
+                                AssistantSpeechRemedy.GOOGLE_SPEECH_APP -> ActionButton("Open Play Store", true, actions.openSpeechStore)
+                                AssistantSpeechRemedy.REPLY_VOICE -> ActionButton("Install reply voice", true, actions.installReplyVoice)
+                                AssistantSpeechRemedy.DICTATION_LANGUAGE -> {
+                                    Text(assistantDictationDownloadMessage(voice) ?: assistantVoiceErrorText(error))
+                                    if (assistantCanRequestDictationDownload(voice)) {
+                                        ActionButton("Download dictation language", !voice.active && !state.busy, actions.downloadDictationLanguage)
+                                    }
+                                }
+                                null -> Unit
                             }
                         }
                     }
@@ -1089,6 +1099,21 @@ internal fun assistantProvisionalAnswer(state: AssistantState): String? = state.
 internal fun assistantVisibleVoiceErrors(voice: AssistantVoiceState): List<String> =
     listOfNotNull(voice.error, voice.dictation.error, voice.speech.error, voice.loop.error).distinct()
         .filterNot { it == "recognition_error_7" || it == "no_speech" }
+
+internal fun assistantCanRequestDictationDownload(voice: AssistantVoiceState): Boolean =
+    !voice.dictationDownloadPending && voice.dictationDownloadResult != DictationDownloadResult.READY &&
+        voice.dictationDownloadResult != DictationDownloadResult.SCHEDULED
+
+internal fun assistantDictationDownloadMessage(voice: AssistantVoiceState): String? =
+    when (voice.dictationDownloadResult) {
+        DictationDownloadResult.READY -> "Dictation language ready. Tap the mic to try again."
+        DictationDownloadResult.SCHEDULED -> "Google scheduled the download. Try the mic after it finishes."
+        DictationDownloadResult.FAILED -> "Google couldn’t download this dictation language."
+        DictationDownloadResult.UNCONFIRMED -> "Google hasn’t confirmed the download. You can check with the mic again."
+        null -> if (voice.dictationDownloadPending) {
+            voice.dictationDownloadProgress?.let { "Downloading dictation language · $it%" } ?: "Requesting dictation language…"
+        } else null
+    }
 
 internal fun assistantToolActivity(state: AssistantState): String? = state.toolStatus.takeIf { state.busy }
 

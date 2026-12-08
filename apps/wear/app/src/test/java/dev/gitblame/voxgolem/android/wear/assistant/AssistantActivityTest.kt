@@ -158,12 +158,14 @@ class SyntheticAssistantVoice : AssistantVoiceController {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AssistantActivityTest {
-    @Test fun missingOfflineRecognitionLanguageExposesGoogleInstallAction() {
-        for (error in listOf("local_language_unavailable", "recognition_error_12", "recognition_error_13")) {
-            assertTrue(assistantIsInstallableVoiceError(error))
-            assertTrue(assistantVoiceErrorText(error).contains("offline language"))
-        }
+    @Test fun dictationLanguageAndReplyVoiceUseDifferentRemedies() {
+        assertEquals(AssistantSpeechRemedy.DICTATION_LANGUAGE, assistantSpeechRemedy("local_language_unavailable", false))
+        assertEquals(AssistantSpeechRemedy.DICTATION_LANGUAGE, assistantSpeechRemedy("recognition_error_13", false))
+        assertEquals(AssistantSpeechRemedy.REPLY_VOICE, assistantSpeechRemedy("local_voice_unavailable", false))
+        assertEquals(AssistantSpeechRemedy.GOOGLE_SPEECH_APP, assistantSpeechRemedy("local_language_unavailable", true))
+        assertNull(assistantSpeechRemedy("recognition_error_12", false))
     }
+
     @Test fun talkLaunchRetainsAdmissionUntilContextHydrationThenPrecedesHistoryWithoutResumeProjection() {
         Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
         val client = SyntheticAssistantClient().apply {
@@ -1450,12 +1452,12 @@ class AssistantActivityTest {
         } finally { controller.stop().destroy() }
     }
 
-    @Test fun openSpeechStoreMissingInstallerFallsBackWithoutUnpackagedTtsInstall() {
+    @Test fun installReplyVoiceMissingInstallerFallsBackWithoutUnpackagedTtsInstall() {
         val controller = Robolectric.buildActivity(MissingTtsInstallerActivity::class.java).setup()
         val activity = controller.get()
         try {
             activity.audio.publish(activity.audio.state.copy(error = "local_voice_unavailable"))
-            activity.openSpeechStore()
+            activity.installReplyVoice()
             val installers = activity.attempted.filter {
                 it.action == android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA
             }
@@ -1466,7 +1468,7 @@ class AssistantActivityTest {
         } finally { controller.pause().stop().destroy() }
     }
 
-    @Test fun openSpeechStoreLaunchesPackagedTtsDataInstallWhenLocalVoiceDataIsMissing() {
+    @Test fun installReplyVoiceLaunchesPackagedTtsDataInstallWhenLocalVoiceDataIsMissing() {
         val context = RuntimeEnvironment.getApplication()
         val pm = Shadows.shadowOf(context.packageManager)
         val googleTtsInstall = Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
@@ -1485,9 +1487,8 @@ class AssistantActivityTest {
             activity.audio.publish(activity.audio.state.copy(
                 loop = dev.gitblame.voxgolem.assistant.speech.ConversationLoopState(error = "local_voice_unavailable")
             ))
-            assertTrue(assistantIsInstallableVoiceError("local_voice_unavailable", activity.presentedVoiceState()))
-            assertTrue(assistantNeedsTtsDataInstall(activity.presentedVoiceState()))
-            activity.openSpeechStore()
+            assertEquals(AssistantSpeechRemedy.REPLY_VOICE, assistantSpeechRemedy("local_voice_unavailable", false))
+            activity.installReplyVoice()
             val started = Shadows.shadowOf(activity).nextStartedActivity
             assertNotNull(started)
             assertEquals(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA, started.action)

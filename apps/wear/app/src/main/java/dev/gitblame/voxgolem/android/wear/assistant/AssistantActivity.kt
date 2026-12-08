@@ -18,6 +18,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import dev.gitblame.voxgolem.assistant.runtime.*
 import dev.gitblame.voxgolem.assistant.replication.*
+import dev.gitblame.voxgolem.assistant.recognition.AndroidLocalRecognizerFactory
+import dev.gitblame.voxgolem.assistant.recognition.DictationDownloadResult
 import dev.gitblame.voxgolem.assistant.speech.SpeechSelection
 import dev.gitblame.voxgolem.assistant.AssistantTiming
 import dev.gitblame.voxgolem.assistant.AssistantTiming.Operation
@@ -25,6 +27,7 @@ import dev.gitblame.voxgolem.assistant.AssistantTiming.Stage
 import dev.gitblame.voxgolem.assistant.AssistantDiagnosticJournal.Metadata
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.Locale
 
 internal class AssistantHistoryMemory : ViewModel() {
     var snapshot = AssistantHistoryState()
@@ -95,8 +98,12 @@ open class AssistantActivity : ComponentActivity() {
     private var resumed = false
     private var pendingVoiceLaunch: Boolean? by mutableStateOf(null)
     internal val voiceAdmissionPending: Boolean get() = pendingVoiceLaunch != null || permissionAction != null
+    private var dictationDownload by mutableStateOf<AutoCloseable?>(null)
+    private var dictationDownloadResult by mutableStateOf<DictationDownloadResult?>(null)
+    private var dictationDownloadProgress by mutableStateOf<Int?>(null)
     internal fun presentedVoiceState() = voiceState.copy(error = permissionError ?: voiceState.error, entryMode = entryMode,
-        admissionPending = voiceAdmissionPending)
+        admissionPending = voiceAdmissionPending, dictationDownloadPending = dictationDownload != null,
+        dictationDownloadResult = dictationDownloadResult, dictationDownloadProgress = dictationDownloadProgress)
     private var startupTiming: AssistantTiming? = null
     @Volatile private var observerEpoch = 0L
     private var input = AssistantImeSession()
@@ -225,6 +232,7 @@ open class AssistantActivity : ComponentActivity() {
                          ::recheck, history::older, history::retry, ::setConversationMode,
                            ::setWebEnabled, ::setSpeechNetworkFallback, ::setFastMode, ::setSpeechLanguage, ::setSpeechTtsProvider,
                               ::setSpeechTtsVoice, ::resetSpeechSelection, prepareSpeechOptions = ::prepareSpeechOptions, openSpeechStore = ::openSpeechStore,
+                              installReplyVoice = ::installReplyVoice, downloadDictationLanguage = ::downloadDictationLanguage,
                               replyLayout = { (client as? AssistantEngine)?.markReplyLayout(it) },
                               replyDrawSubmitted = { (client as? AssistantEngine)?.markReplyDrawSubmitted(it) },
                               loadConversations = { expectedRevision, offset, settled ->
@@ -420,6 +428,7 @@ open class AssistantActivity : ComponentActivity() {
     }
 
     internal fun requestVoice(conversation: Boolean) {
+        if (dictationDownload != null) return
         if (!voiceSettingsReady) {
             if (!voiceSettingsLoadFinished && visible && resumed && !isFinishing && !isDestroyed)
                 pendingVoiceLaunch = conversation
@@ -436,6 +445,7 @@ open class AssistantActivity : ComponentActivity() {
                 permissionPending = permissionAction != null,
                 finishingOrDestroyed = isFinishing || isDestroyed,
             )) return
+        dictationDownloadResult = null
         entryMode = mode
         freshEntryBeforeSettingsRead = !WearVoiceIntentOrder.seeded
         voiceEntryOrdinal = WearVoiceIntentOrder.next()
@@ -477,11 +487,25 @@ open class AssistantActivity : ComponentActivity() {
 
     internal fun stopAll() { voiceFlowTiming?.finish(Stage.CANCELLED); pendingVoiceLaunch = null; permissionAction = null; voice.stop(); client.stop() }
     internal fun openSpeechStore() {
-        if (!voiceState.missingSpeechServices && assistantNeedsTtsDataInstall(presentedVoiceState())) {
-            dev.gitblame.voxgolem.assistant.speech.SpeechServiceRequirement.openTtsDataInstall(this)
-            return
-        }
         dev.gitblame.voxgolem.assistant.speech.SpeechServiceRequirement.openPlayStore(this)
+    }
+    internal fun installReplyVoice() {
+        dev.gitblame.voxgolem.assistant.speech.SpeechServiceRequirement.openTtsDataInstall(this)
+    }
+    private fun downloadDictationLanguage() {
+        if (!canChangeVoiceContext() || dictationDownload != null) return
+        val language = client.snapshot().speechAdmission().selection.language.ifEmpty { Locale.getDefault().toLanguageTag() }
+        dictationDownloadResult = null
+        dictationDownloadProgress = null
+        dictationDownload = AndroidLocalRecognizerFactory(applicationContext).downloadDictationLanguage(
+            language,
+            onProgress = { dictationDownloadProgress = maxOf(dictationDownloadProgress ?: 0, it) },
+        ) { result ->
+            dictationDownload = null
+            dictationDownloadProgress = null
+            dictationDownloadResult = result
+        }
+        if (dictationDownload == null) dictationDownloadResult = DictationDownloadResult.FAILED
     }
     private fun canChangeVoiceContext() = visible && resumed && !voiceAdmissionPending && !voice.snapshot().active && !client.snapshot().busy
     internal fun newConversation() { if (canChangeVoiceContext()) client.newConversation() }
@@ -526,6 +550,12 @@ open class AssistantActivity : ComponentActivity() {
                 // Ordinary snapshots, including equal fields, are not this operation's settlement.
                 if (pendingSpeechSelection?.token != pending.token || !visible || !resumed || isFinishing || isDestroyed) return@post
                 pendingSpeechSelection = null
+                if (persisted && pending.candidate.language != current.speechAdmission().selection.language) {
+                    dictationDownload?.close()
+                    dictationDownload = null
+                    dictationDownloadResult = null
+                    dictationDownloadProgress = null
+                }
                 speechSelectionError = if (persisted) null else "speech_selection_not_saved"
             } }
         } catch (_: RuntimeException) { false }
@@ -633,6 +663,8 @@ open class AssistantActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        dictationDownload?.close()
+        dictationDownload = null
         voiceSettingsClosed = true
         voiceFlowTiming?.finish(Stage.CANCELLED)
         screenAwake.suspend()
@@ -684,20 +716,13 @@ open class AssistantActivity : ComponentActivity() {
     }
 }
 
-internal fun assistantIsInstallableVoiceError(error: String, voice: AssistantVoiceState = AssistantVoiceState()): Boolean =
-    voice.missingSpeechServices ||
-        error in setOf("local_language_unavailable", "recognition_error_12", "recognition_error_13") ||
-        error == "local_voice_unavailable" ||
-        error.contains("voice data", ignoreCase = true) ||
-        error.contains("not installed", ignoreCase = true)
+internal enum class AssistantSpeechRemedy { GOOGLE_SPEECH_APP, DICTATION_LANGUAGE, REPLY_VOICE }
 
-internal fun assistantNeedsTtsDataInstall(voice: AssistantVoiceState): Boolean {
-    val messages = assistantVisibleVoiceErrors(voice) + listOfNotNull(voice.speechRequirementMessage)
-    return messages.any { error ->
-        error == "local_voice_unavailable" ||
-            error.contains("voice data", ignoreCase = true) ||
-            error.contains("not installed", ignoreCase = true)
-    }
+internal fun assistantSpeechRemedy(error: String, missingSpeechServices: Boolean): AssistantSpeechRemedy? = when {
+    missingSpeechServices -> AssistantSpeechRemedy.GOOGLE_SPEECH_APP
+    error == "local_language_unavailable" || error == "recognition_error_13" -> AssistantSpeechRemedy.DICTATION_LANGUAGE
+    error == "local_voice_unavailable" -> AssistantSpeechRemedy.REPLY_VOICE
+    else -> null
 }
 
 internal fun assistantLinkStatusText(reason: PeerPairingReason): String = when (reason) {
@@ -731,8 +756,10 @@ internal fun assistantErrorText(code: String): String = when (code) {
 internal fun assistantVoiceErrorText(code: String): String = when (code) {
     "settings_not_saved" -> "Settings could not be saved. Recheck your choice before continuing."
     "capture_admission_unavailable" -> "Microphone sharing is not connected. Use keyboard."
-    "on_device_recognition_unavailable", "local_language_unavailable", "recognition_error_12", "recognition_error_13" ->
-        "Install the matching offline language in Speech Recognition & Synthesis by Google, then retry. Typing remains available."
+    "on_device_recognition_unavailable" -> "Offline dictation is unavailable on this watch. Typing remains available."
+    "local_language_unavailable" -> "Couldn’t verify offline dictation for the selected language. Typing remains available."
+    "recognition_error_12" -> "The watch’s recognizer doesn’t support this language. Typing remains available."
+    "recognition_error_13" -> "This dictation language is unavailable. Download it and retry."
     "recognition_busy" -> "Audio is busy. Note is not preempted; use keyboard."
     "recognition_error_7", "no_speech" -> "No speech recognized. Tap Mic to try again."
     "local_voice_unavailable" -> "Install a matching offline Google TTS voice, then retry."
