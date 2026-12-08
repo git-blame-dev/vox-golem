@@ -73,12 +73,12 @@ pub enum OpencodeModel {
     Gpt6SolHigh,
     Gpt6SolXhigh,
     Gpt6SolMax,
-    Gpt56LunaNone,
-    Gpt56LunaLow,
-    Gpt56LunaMedium,
-    Gpt56LunaHigh,
-    Gpt56LunaXhigh,
-    Gpt56LunaMax,
+    Gpt6LunaNone,
+    Gpt6LunaLow,
+    Gpt6LunaMedium,
+    Gpt6LunaHigh,
+    Gpt6LunaXhigh,
+    Gpt6LunaMax,
 }
 
 impl OpencodeModel {
@@ -88,13 +88,13 @@ impl OpencodeModel {
             | Self::Gpt6SolMedium
             | Self::Gpt6SolHigh
             | Self::Gpt6SolXhigh
-            | Self::Gpt6SolMax => "gpt-6.1-sol",
-            Self::Gpt56LunaNone
-            | Self::Gpt56LunaLow
-            | Self::Gpt56LunaMedium
-            | Self::Gpt56LunaHigh
-            | Self::Gpt56LunaXhigh
-            | Self::Gpt56LunaMax => "gpt-5.6-luna",
+            | Self::Gpt6SolMax => "gpt-6.2-sol",
+            Self::Gpt6LunaNone
+            | Self::Gpt6LunaLow
+            | Self::Gpt6LunaMedium
+            | Self::Gpt6LunaHigh
+            | Self::Gpt6LunaXhigh
+            | Self::Gpt6LunaMax => "gpt-6-luna",
         };
         serde_json::json!({
             "providerID": "openai",
@@ -104,12 +104,12 @@ impl OpencodeModel {
 
     fn variant(self) -> &'static str {
         match self {
-            Self::Gpt6SolLow | Self::Gpt56LunaLow => "low",
-            Self::Gpt6SolMedium | Self::Gpt56LunaMedium => "medium",
-            Self::Gpt6SolHigh | Self::Gpt56LunaHigh => "high",
-            Self::Gpt6SolXhigh | Self::Gpt56LunaXhigh => "xhigh",
-            Self::Gpt6SolMax | Self::Gpt56LunaMax => "max",
-            Self::Gpt56LunaNone => "none",
+            Self::Gpt6SolLow | Self::Gpt6LunaLow => "low",
+            Self::Gpt6SolMedium | Self::Gpt6LunaMedium => "medium",
+            Self::Gpt6SolHigh | Self::Gpt6LunaHigh => "high",
+            Self::Gpt6SolXhigh | Self::Gpt6LunaXhigh => "xhigh",
+            Self::Gpt6SolMax | Self::Gpt6LunaMax => "max",
+            Self::Gpt6LunaNone => "none",
         }
     }
 }
@@ -1990,18 +1990,18 @@ mod tests {
             OpencodeModel::Gpt6SolHigh.request_fields(),
             serde_json::json!({
                 "providerID": "openai",
-                "modelID": "gpt-6.1-sol",
+                "modelID": "gpt-6.2-sol",
             })
         );
         assert_eq!(OpencodeModel::Gpt6SolHigh.variant(), "high");
         assert_eq!(
-            OpencodeModel::Gpt56LunaLow.request_fields(),
+            OpencodeModel::Gpt6LunaLow.request_fields(),
             serde_json::json!({
                 "providerID": "openai",
-                "modelID": "gpt-5.6-luna",
+                "modelID": "gpt-6-luna",
             })
         );
-        assert_eq!(OpencodeModel::Gpt56LunaLow.variant(), "low");
+        assert_eq!(OpencodeModel::Gpt6LunaLow.variant(), "low");
     }
 
     #[test]
@@ -2010,7 +2010,7 @@ mod tests {
         let body = prompt_body(
             &prompt,
             Some(serde_json::json!({
-                "model": OpencodeModel::Gpt56LunaLow.request_fields(),
+                "model": OpencodeModel::Gpt6LunaLow.request_fields(),
                 "variant": "low",
                 "tools": OpencodeToolPolicy::Research.request_tools(),
             })),
@@ -2021,7 +2021,7 @@ mod tests {
             serde_json::json!({
                 "parts": [{"type": "text", "text": "answer briefly"}],
                 "system": voxgolem_core::response_style::PLAIN_TEXT_POLICY,
-                "model": {"providerID": "openai", "modelID": "gpt-5.6-luna"},
+                "model": {"providerID": "openai", "modelID": "gpt-6-luna"},
                 "variant": "low",
                 "tools": {
                     "*": false,

@@ -17,7 +17,7 @@ describe('generated model metadata', () => {
     expect(AGENT_CHOICES).toContain(DEFAULT_MODEL_CHOICES.deep)
     expect(AGENT_CHOICES).toContain(DEFAULT_MODEL_CHOICES.review)
     expect(DEFAULT_MODEL_CHOICES.instant).toBe('local-fast')
-    expect(modelLabels('deep')['custom-sol-high']).toBe('Deep: Custom: GPT-6.1 Sol High')
+    expect(modelLabels('deep')['custom-sol-high']).toBe('Deep: Custom: GPT-6.2 Sol High')
     expect(modelLabels('deep')).not.toHaveProperty('custom-luna-none')
     expect(MODEL_CATALOG.filter((model) => model.preview).map((model) => model.id)).toEqual(['local-fast'])
   })

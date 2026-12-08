@@ -966,7 +966,7 @@ mod tests {
             [
                 "gemma-fast",
                 "gemma-quality",
-                "gpt-6.1-sol",
+                "gpt-6.2-sol",
                 "gpt-6-luna",
                 "gpt-5.6-luna",
                 "parakeet-v2-int8",

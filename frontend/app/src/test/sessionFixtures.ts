@@ -20,8 +20,8 @@ export function appSnapshot(transcript: readonly Record<string, unknown>[] = [],
   return { session_id: '1', runtime_phase: 'sleeping', transcript, active_request: null, unsaved_result: null, capabilities: completeCapabilities(),
     model_options: [
       ['local-fast', 'Local: Fast'], ['local-quality', 'Local: Quality'],
-      ['custom-luna-none', 'Custom: GPT-6 Luna No Reasoning'], ['custom-sol-high', 'Custom: GPT-5.6 Sol High'],
-      ['custom-luna-low', 'Custom: GPT-5.6 Luna Low'], ['opencode-sol-high', 'OpenCode: GPT-5.6 Sol High'], ['opencode-luna-low', 'OpenCode: GPT-5.6 Luna Low'],
+      ['custom-luna-none', 'Custom: GPT-6 Luna No Reasoning'], ['custom-sol-high', 'Custom: GPT-6.2 Sol High'],
+      ['custom-luna-low', 'Custom: GPT-5.6 Luna Low'], ['opencode-sol-high', 'OpenCode: GPT-6.2 Sol High'], ['opencode-luna-low', 'OpenCode: GPT-6 Luna Low'],
     ].map(([id, label]) => ({ id, label, available: true, unavailable_reason: null })),
     preferences: { ...defaultAssistantSettings(), response_profile: 'fast', tts_enabled: false, ui_theme: 'dark', ui_text_size: 'medium', ...preferenceOverrides },
     ...snapshotOverrides }

@@ -53,7 +53,7 @@ impl CustomOpenAiModel {
     pub fn model_id(self) -> &'static str {
         match self {
             Self::SolLow | Self::SolMedium | Self::SolHigh | Self::SolXhigh | Self::SolMax => {
-                "gpt-6.1-sol"
+                "gpt-6.2-sol"
             }
             Self::LunaNone
             | Self::Luna6Low
@@ -2012,7 +2012,7 @@ mod tests {
         let events = sse(&[
             r#"{"type":"response.output_text.delta","delta":"hel"}"#,
             r#"{"type":"response.output_text.delta","delta":"lo"}"#,
-            r#"{"type":"response.completed","response":{"model":"gpt-6.1-sol","service_tier":"default","usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"input_tokens_details":{"cached_tokens":3}}}}"#,
+            r#"{"type":"response.completed","response":{"model":"gpt-6.2-sol","service_tier":"default","usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"input_tokens_details":{"cached_tokens":3}}}}"#,
         ]);
         let (request, deltas, result) = fixture(
             200,
@@ -2028,7 +2028,7 @@ mod tests {
         assert!(request_text.contains("originator: opencode"));
         let body = request_text.split("\r\n\r\n").nth(1).unwrap();
         let body: Value = serde_json::from_str(body).unwrap();
-        assert_eq!(body["model"], "gpt-6.1-sol");
+        assert_eq!(body["model"], "gpt-6.2-sol");
         assert_eq!(body["reasoning"]["effort"], "high");
         assert_eq!(body["store"], false);
         assert!(body.get("tools").is_none());
@@ -2148,7 +2148,7 @@ mod tests {
 
     #[test]
     fn maps_sol_and_luna_without_substitution() {
-        assert_eq!(CustomOpenAiModel::SolHigh.model_id(), "gpt-6.1-sol");
+        assert_eq!(CustomOpenAiModel::SolHigh.model_id(), "gpt-6.2-sol");
         assert_eq!(CustomOpenAiModel::SolHigh.reasoning_effort(), "high");
         assert_eq!(CustomOpenAiModel::LunaLow.model_id(), "gpt-5.6-luna");
         assert_eq!(CustomOpenAiModel::LunaLow.reasoning_effort(), "low");
@@ -2161,7 +2161,7 @@ mod tests {
             ..CustomOpenAiConfig::default()
         };
         let request = build_request(&config, &prompt(), None);
-        assert_eq!(request["model"], "gpt-6.1-sol");
+        assert_eq!(request["model"], "gpt-6.2-sol");
         assert_eq!(request["reasoning"]["effort"], "low");
         assert_eq!(request["store"], false);
         assert!(request.get("tools").is_none());

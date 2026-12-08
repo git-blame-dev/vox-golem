@@ -297,7 +297,7 @@ class AssistantDiagnosticJournal(
             "custom-sol-low", "custom-sol-medium", "custom-sol-high", "custom-sol-xhigh", "custom-sol-max", "custom-sol-none",
             "custom-luna-none", "custom-luna6-low", "custom-luna6-medium", "custom-luna6-high", "custom-luna6-xhigh", "custom-luna6-max",
             "custom-luna56-none", "custom-luna-low", "custom-luna56-medium", "custom-luna56-high", "custom-luna56-xhigh", "custom-luna56-max",
-            "local-fast", "gpt-6.1-sol", "gpt-6-luna", "gpt-5.6-luna",
+            "local-fast", "gpt-6.2-sol", "gpt-6-luna", "gpt-5.6-luna",
         )
         @Volatile private var instance: AssistantDiagnosticJournal? = null
         fun forContext(context: Context): AssistantDiagnosticJournal = instance ?: synchronized(this) {

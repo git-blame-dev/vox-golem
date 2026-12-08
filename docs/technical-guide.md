@@ -122,9 +122,9 @@ Each capability is optional and uses user-supplied local assets: local `llama.cp
 
 Deep and Review default to disabled. They are reasoning/review-only paths with no workspace or shell authority; OpenCode research is restricted to `websearch` and `webfetch`. Prefetch is disabled by default; enabling it can transmit predicted prompt text to the configured provider before submission.
 
-The stable Custom/OpenCode Sol aliases now request `gpt-6.1-sol`; alias mapping is not
-evidence that a live provider accepts that model. Chat remains on the requested backend,
-independent of local-first speech processing.
+The stable Custom and OpenCode Sol selections request `gpt-6.2-sol`. OpenCode Luna
+selections request `gpt-6-luna`, and Custom offers both GPT-6 Luna and the legacy
+GPT-5.6 Luna family. The configured provider determines live availability.
 
 ### Web permission and response presentation
 

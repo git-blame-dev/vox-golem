@@ -567,7 +567,7 @@ async fn exact_current_request_history_auth_and_opaque_tool_continuation_reach_f
         .persisted_text()
         .contains("Sources:\nhttps://example.com/source"));
     let requests = server.await.unwrap();
-    assert_eq!(requests[0]["model"], "gpt-6.1-sol");
+    assert_eq!(requests[0]["model"], "gpt-6.2-sol");
     assert_eq!(requests[0]["reasoning"]["effort"], "high");
     assert_eq!(requests[0]["stream"], true);
     assert_eq!(requests[0]["store"], false);

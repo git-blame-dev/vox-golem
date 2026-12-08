@@ -10476,12 +10476,12 @@ fn opencode_model_for_instant(
         InstantModel::OpenCodeSolHigh => Some(OpencodeModel::Gpt6SolHigh),
         InstantModel::OpenCodeSolXhigh => Some(OpencodeModel::Gpt6SolXhigh),
         InstantModel::OpenCodeSolMax => Some(OpencodeModel::Gpt6SolMax),
-        InstantModel::OpenCodeLunaNone => Some(OpencodeModel::Gpt56LunaNone),
-        InstantModel::OpenCodeLunaLow => Some(OpencodeModel::Gpt56LunaLow),
-        InstantModel::OpenCodeLunaMedium => Some(OpencodeModel::Gpt56LunaMedium),
-        InstantModel::OpenCodeLunaHigh => Some(OpencodeModel::Gpt56LunaHigh),
-        InstantModel::OpenCodeLunaXhigh => Some(OpencodeModel::Gpt56LunaXhigh),
-        InstantModel::OpenCodeLunaMax => Some(OpencodeModel::Gpt56LunaMax),
+        InstantModel::OpenCodeLunaNone => Some(OpencodeModel::Gpt6LunaNone),
+        InstantModel::OpenCodeLunaLow => Some(OpencodeModel::Gpt6LunaLow),
+        InstantModel::OpenCodeLunaMedium => Some(OpencodeModel::Gpt6LunaMedium),
+        InstantModel::OpenCodeLunaHigh => Some(OpencodeModel::Gpt6LunaHigh),
+        InstantModel::OpenCodeLunaXhigh => Some(OpencodeModel::Gpt6LunaXhigh),
+        InstantModel::OpenCodeLunaMax => Some(OpencodeModel::Gpt6LunaMax),
         InstantModel::LocalFast
         | InstantModel::LocalQuality
         | InstantModel::CustomSolLow
@@ -10515,11 +10515,11 @@ fn opencode_model_for_agent(
         AgentModel::OpenCodeSolHigh => Some(OpencodeModel::Gpt6SolHigh),
         AgentModel::OpenCodeSolXhigh => Some(OpencodeModel::Gpt6SolXhigh),
         AgentModel::OpenCodeSolMax => Some(OpencodeModel::Gpt6SolMax),
-        AgentModel::OpenCodeLunaLow => Some(OpencodeModel::Gpt56LunaLow),
-        AgentModel::OpenCodeLunaMedium => Some(OpencodeModel::Gpt56LunaMedium),
-        AgentModel::OpenCodeLunaHigh => Some(OpencodeModel::Gpt56LunaHigh),
-        AgentModel::OpenCodeLunaXhigh => Some(OpencodeModel::Gpt56LunaXhigh),
-        AgentModel::OpenCodeLunaMax => Some(OpencodeModel::Gpt56LunaMax),
+        AgentModel::OpenCodeLunaLow => Some(OpencodeModel::Gpt6LunaLow),
+        AgentModel::OpenCodeLunaMedium => Some(OpencodeModel::Gpt6LunaMedium),
+        AgentModel::OpenCodeLunaHigh => Some(OpencodeModel::Gpt6LunaHigh),
+        AgentModel::OpenCodeLunaXhigh => Some(OpencodeModel::Gpt6LunaXhigh),
+        AgentModel::OpenCodeLunaMax => Some(OpencodeModel::Gpt6LunaMax),
         AgentModel::CustomSolLow
         | AgentModel::CustomSolMedium
         | AgentModel::CustomSolHigh

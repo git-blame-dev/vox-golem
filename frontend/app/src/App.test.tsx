@@ -3615,7 +3615,7 @@ describe('App', () => {
     expect(select.querySelector('option[value="custom-luna-none"]')).not.toBeNull()
     await act(async () => { setSelectValue(select, 'custom-sol-high'); await Promise.resolve() })
     expect(selected).toBe('custom-sol-high')
-    expect(indicator?.querySelector<HTMLSelectElement>('select')?.selectedOptions[0]?.textContent).toBe('Custom: GPT-6.1 Sol High')
+    expect(indicator?.querySelector<HTMLSelectElement>('select')?.selectedOptions[0]?.textContent).toBe('Custom: GPT-6.2 Sol High')
   })
 
   it('renders only user and assistant prompt execution output when submit command succeeds', async () => {

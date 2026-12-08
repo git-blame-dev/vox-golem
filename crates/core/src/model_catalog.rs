@@ -82,8 +82,8 @@ pub fn model_catalog() -> Vec<ModelDescriptor> {
         (
             "custom-sol",
             "Custom",
-            "GPT-6.1 Sol",
-            "6.1 Sol",
+            "GPT-6.2 Sol",
+            "6.2 Sol",
             Some("custom"),
             &[
                 ("custom-sol-low", "low"),
@@ -127,8 +127,8 @@ pub fn model_catalog() -> Vec<ModelDescriptor> {
         (
             "opencode-sol",
             "OpenCode",
-            "GPT-6.1 Sol",
-            "6.1 Sol",
+            "GPT-6.2 Sol",
+            "6.2 Sol",
             None,
             &[
                 ("opencode-sol-low", "low"),
@@ -141,8 +141,8 @@ pub fn model_catalog() -> Vec<ModelDescriptor> {
         (
             "opencode-luna",
             "OpenCode",
-            "GPT-5.6 Luna",
-            "5.6 Luna",
+            "GPT-6 Luna",
+            "6 Luna",
             None,
             &[
                 ("opencode-luna-none", "none"),
@@ -314,10 +314,10 @@ mod tests {
     fn android_presentation_preserves_version_provider_and_effort() {
         let models = model_catalog();
         for (id, compact, effort) in [
-            ("custom-sol-high", "6.1 Sol", "High"),
+            ("custom-sol-high", "6.2 Sol", "High"),
             ("custom-luna-none", "6 Luna", "No Reasoning"),
             ("custom-luna-low", "5.6 Luna", "Low"),
-            ("opencode-sol-xhigh", "6.1 Sol", "X-High"),
+            ("opencode-sol-xhigh", "6.2 Sol", "X-High"),
         ] {
             let model = models.iter().find(|m| m.id == id).unwrap();
             let json = serde_json::to_value(model).unwrap();

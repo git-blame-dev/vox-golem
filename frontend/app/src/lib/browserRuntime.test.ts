@@ -97,7 +97,7 @@ describe('browser preview runtime', () => {
       id: 'custom-luna-none', label: 'Custom: GPT-6 Luna No Reasoning', available: false,
       unavailableReason: 'Unavailable in browser preview',
     })
-    expect(snapshot.modelOptions.find((model) => model.id === 'opencode-sol-high')?.label).toBe('OpenCode: GPT-6.1 Sol High')
+    expect(snapshot.modelOptions.find((model) => model.id === 'opencode-sol-high')?.label).toBe('OpenCode: GPT-6.2 Sol High')
   })
 
   it('rejects deterministic failures without committing partial output', async () => {

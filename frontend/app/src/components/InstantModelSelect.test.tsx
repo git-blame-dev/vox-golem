@@ -121,7 +121,7 @@ describe('InstantModelSelect', () => {
     const onFastModeChange = vi.fn()
     const { select, container: rootEl, onChange } = renderSelect([
       { value: 'custom-sol-high', label, available: true },
-      { value: 'custom-sol-low', label: 'Custom: GPT-6.1 Sol Low', available: true },
+      { value: 'custom-sol-low', label: 'Custom: GPT-6.2 Sol Low', available: true },
       { value: 'agy-argon-high', label: 'Agy: Gemini 4 Argon High', available: true },
       { value: 'agy-argon-low', label: 'Agy: Gemini 4 Argon Low', available: true },
     ], false, undefined, 'custom-sol-high', false, onFastModeChange)
@@ -169,8 +169,8 @@ describe('InstantModelSelect', () => {
 
   it('keeps an open popup mounted when disabled transiently flips during an in-flight model change', () => {
     const options: readonly AssistantOption<InstantChoice>[] = [
-      { value: 'custom-sol-high', label: 'Custom: GPT-6.1 Sol High', available: true },
-      { value: 'custom-sol-low', label: 'Custom: GPT-6.1 Sol Low', available: true },
+      { value: 'custom-sol-high', label: 'Custom: GPT-6.2 Sol High', available: true },
+      { value: 'custom-sol-low', label: 'Custom: GPT-6.2 Sol Low', available: true },
       { value: 'custom-luna6-high', label: 'Custom: GPT-6 Luna High', available: true },
       { value: 'custom-luna6-low', label: 'Custom: GPT-6 Luna Low', available: true },
     ]
@@ -205,10 +205,10 @@ describe('InstantModelSelect', () => {
 
   it('displays concise model and effort in the single pill label for catalog models', () => {
     const { select } = renderSelect([
-      { value: 'custom-sol-high', label: 'Custom: GPT-6.1 Sol High', available: true },
-      { value: 'custom-sol-low', label: 'Custom: GPT-6.1 Sol Low', available: true },
+      { value: 'custom-sol-high', label: 'Custom: GPT-6.2 Sol High', available: true },
+      { value: 'custom-sol-low', label: 'Custom: GPT-6.2 Sol Low', available: true },
     ], false, undefined, 'custom-sol-high', true)
-    expect(select.closest('.composer__model-pill')?.querySelector('.composer__model-pill-label')?.textContent).toBe('GPT-6.1 Sol High · Fast')
+    expect(select.closest('.composer__model-pill')?.querySelector('.composer__model-pill-label')?.textContent).toBe('GPT-6.2 Sol High · Fast')
   })
 
   it('keeps an absent selected value visibly unavailable without silently selecting another model', () => {
