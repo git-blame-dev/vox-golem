@@ -618,13 +618,20 @@ class LocalSpeechOutputTest {
         assertEquals("no_installed_local_voice", speech.snapshot().route?.fallbackReason)
         speech.close(); drain()
     }
-    @Test fun rejectedPolicyResultDoesNotAcquireFocus() {
+    @Test fun coldVoicePreparationDoesNotPromptForDataBeforePlayback() {
         selector.answer = { _, _, _, _, _ -> -1 }
         factory.sdk.offered = listOf(LocalVoice("synthetic-uninstalled", Locale.US, true, false))
         val speech = LocalSpeechOutput(selector, factory, focus, allowNetworkFallback = true)
         speech.setForeground(true); speech.setEnabled(true); speech.prepare("en-US")
         drain(); factory.ready(true); drain()
+        assertEquals(SpeechPhase.IDLE, speech.snapshot().phase)
+        assertNull(speech.snapshot().error)
+        assertFalse(speech.snapshot().voiceAvailable)
+        var failure: String? = null
+        speech.speak("Synthetic reply", "en-US") { failure = it }
+        drain(); factory.ready(true); drain()
         assertEquals("local_voice_unavailable", speech.snapshot().error)
+        assertEquals("local_voice_unavailable", failure)
         assertFalse(speech.snapshot().voiceAvailable)
         assertEquals(0, focus.requests)
         speech.close(); drain()

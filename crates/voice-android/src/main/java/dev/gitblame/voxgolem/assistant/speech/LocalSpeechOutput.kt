@@ -513,6 +513,7 @@ class LocalSpeechOutput(
     }
     private fun finish(ticket: Long, error: String?) {
         if (ticket != epoch.get()) return
+        val missingVoiceDuringPreparation = state.phase == SpeechPhase.PREPARING && error == "local_voice_unavailable"
         // Terminal callbacks (including repeated SDK onDone/onStop) can settle only this epoch once.
         val settlement = epoch.incrementAndGet()
         val callback = terminal; terminal = null
@@ -526,7 +527,9 @@ class LocalSpeechOutput(
             null
         } else if (dispose()) error else "speech_cleanup_failed"
         endTiming(if (result == null) Stage.SETTLED else Stage.FAILED)
-        publish(state.copy(phase = if (result == null) SpeechPhase.IDLE else SpeechPhase.ERROR, error = result))
+        // An inventory check may run before the engine has loaded its installed voices.
+        val playbackError = result.takeUnless { missingVoiceDuringPreparation && it == "local_voice_unavailable" }
+        publish(state.copy(phase = if (playbackError == null) SpeechPhase.IDLE else SpeechPhase.ERROR, error = playbackError))
         if (epoch.get() == settlement && !closed) {
             callback?.invoke(result)
             pendingStream.forEach { it(result) }
