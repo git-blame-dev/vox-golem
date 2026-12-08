@@ -15690,14 +15690,23 @@ mod tests {
             voxgolem_core::ipc::UiTextSize::Large
         );
         assert_eq!(snapshot.capabilities.len(), 2);
-        assert_eq!(snapshot.model_options.len(), 30);
-        assert!(snapshot.model_options[2].available);
-        assert_eq!(snapshot.model_options[2].id.as_str(), "custom-sol-low");
-        assert!(snapshot.model_options[7].available);
-        assert_eq!(snapshot.model_options[7].id.as_str(), "custom-luna-none");
-        assert!(!snapshot.model_options[19].available);
         assert_eq!(
-            snapshot.model_options[19]
+            snapshot.model_options.len(),
+            InstantChoicePayload::ALL.len()
+        );
+        let model_option = |id: &str| {
+            snapshot
+                .model_options
+                .iter()
+                .find(|option| option.id.as_str() == id)
+                .unwrap_or_else(|| panic!("missing model option {id}"))
+        };
+        assert!(model_option("custom-sol-low").available);
+        assert!(model_option("custom-luna-none").available);
+        let opencode_option = model_option("opencode-sol-high");
+        assert!(!opencode_option.available);
+        assert_eq!(
+            opencode_option
                 .unavailable_reason
                 .as_ref()
                 .expect("unavailable reason")
