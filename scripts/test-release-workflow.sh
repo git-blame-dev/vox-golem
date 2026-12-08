@@ -105,6 +105,10 @@ bun -e '
   const workflow = Bun.YAML.parse(await Bun.file(Bun.argv[1]).text());
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"], "releases must be explicitly requested");
   assert.equal(workflow.jobs.release.if, "github.event_name == \u0027workflow_dispatch\u0027 && github.ref == \u0027refs/heads/main\u0027");
+  const testCommands = workflow.jobs.test.steps.map((step) => step.run ?? "");
+  const installTestCli = testCommands.indexOf("cargo install tauri-cli --version 2.11.1 --locked");
+  const runTests = testCommands.indexOf("make test");
+  assert.ok(installTestCli >= 0 && installTestCli < runTests, "release tests require the pinned Tauri CLI");
   const steps = workflow.jobs.release.steps;
   const index = (name) => steps.findIndex((step) => step.name === name);
   const install = index("Install release dependencies");
