@@ -233,34 +233,50 @@ android-release: check-android-tools
 	python3 scripts/prepare-android-capture.py
 	$(call android_bundle)
 
+android_gradle = apps/android-tauri/src-tauri/gen/android/gradlew -p apps/android-tauri/src-tauri/gen/android --no-daemon
+android_voice_checks = :voice-android:testDebugUnitTest :voice-android:lintDebug
+android_capture_checks = :capture-android:testDebugUnitTest :capture-android:lintDebug :tauri-plugin-capture:testDebugUnitTest :tauri-plugin-capture:lintDebug
+android_assistant_checks = :assistant-android:testDebugUnitTest :assistant-android:lintDebug :tauri-plugin-assistant:testDebugUnitTest :tauri-plugin-assistant:lintDebug
+
 android-capture-test: check-android-tools
 	python3 scripts/prepare-android-capture.py
-	apps/android-tauri/src-tauri/gen/android/gradlew -p apps/android-tauri/src-tauri/gen/android --no-daemon :voice-android:testDebugUnitTest :voice-android:lintDebug :capture-android:testDebugUnitTest :capture-android:lintDebug :tauri-plugin-capture:testDebugUnitTest :tauri-plugin-capture:lintDebug
+	$(android_gradle) $(android_voice_checks) $(android_capture_checks)
 
-.PHONY: android-voice-test android-assistant-test
+.PHONY: android-voice-test android-assistant-test android-test
 android-voice-test:
 	@test -x "$${JAVA_HOME:-}/bin/java" || { printf '%s\n' 'Set JAVA_HOME to a JDK 21 installation.' >&2; exit 1; }
 	@test -d "$${ANDROID_HOME:-}/platforms/android-36" || { printf '%s\n' 'Set ANDROID_HOME to an SDK with platform 36.' >&2; exit 1; }
 	python3 scripts/prepare-android-capture.py
-	apps/android-tauri/src-tauri/gen/android/gradlew -p apps/android-tauri/src-tauri/gen/android --no-daemon :voice-android:testDebugUnitTest :voice-android:lintDebug
+	$(android_gradle) $(android_voice_checks)
 
 android-assistant-test: check-android-tools
 	python3 scripts/prepare-android-capture.py
-	apps/android-tauri/src-tauri/gen/android/gradlew -p apps/android-tauri/src-tauri/gen/android --no-daemon :voice-android:testDebugUnitTest :voice-android:lintDebug :assistant-android:testDebugUnitTest :assistant-android:lintDebug :tauri-plugin-assistant:testDebugUnitTest :tauri-plugin-assistant:lintDebug
+	$(android_gradle) $(android_voice_checks) $(android_assistant_checks)
+
+android-test: check-android-tools
+	python3 scripts/prepare-android-capture.py
+	$(android_gradle) $(android_voice_checks) $(android_capture_checks) $(android_assistant_checks)
 
 check-wear-tools:
 	@test -x "$${JAVA_HOME:-}/bin/java" || { printf '%s\n' 'Set JAVA_HOME to a JDK 21 installation.' >&2; exit 1; }
 	@test -d "$${ANDROID_HOME:-}/platforms/android-36" || { printf '%s\n' 'Set ANDROID_HOME to an SDK with platform 36.' >&2; exit 1; }
 	@test -d "$${ANDROID_HOME:-}/platforms/android-37.0" || { printf '%s\n' 'Wear Material 3 requires the stable platforms;android-37.0 SDK package.' >&2; exit 1; }
 
+wear_gradle = apps/wear/gradlew -p apps/wear --no-daemon
+wear_checks = $(android_voice_checks) :assistant-android:testDebugUnitTest :assistant-android:lintDebug :capture-android:testDebugUnitTest :capture-android:lintDebug :app:testDebugUnitTest :app:lintDebug
+
 wear-test: check-wear-tools
-	apps/wear/gradlew -p apps/wear --no-daemon :voice-android:testDebugUnitTest :voice-android:lintDebug :assistant-android:testDebugUnitTest :assistant-android:lintDebug :capture-android:testDebugUnitTest :capture-android:lintDebug :app:testDebugUnitTest :app:lintDebug
+	$(wear_gradle) $(wear_checks)
 
 wear-build: check-wear-tools
-	apps/wear/gradlew -p apps/wear --no-daemon :app:assembleDebug
+	$(wear_gradle) :app:assembleDebug
 
 wear-performance: check-wear-tools
-	apps/wear/gradlew -p apps/wear --no-daemon :app:assemblePerformance
+	$(wear_gradle) :app:assemblePerformance
+
+.PHONY: wear-ci
+wear-ci: check-wear-tools
+	$(wear_gradle) $(wear_checks) :app:assembleDebug :app:assemblePerformance
 
 check-linux-tools:
 	@command -v cargo-tauri >/dev/null || { printf '%s\n' 'Missing Tauri CLI. Install with: cargo install tauri-cli --version 2.11.1 --locked' >&2; exit 1; }

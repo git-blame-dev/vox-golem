@@ -9,7 +9,14 @@ trap 'rm -rf "$temp_dir"' EXIT
 # SDK location selection itself is established separately against SDK classes;
 # these fixtures cover both an XDG default and the workflow's explicit override.
 bun -e '
+  import assert from "node:assert/strict";
   const job = Bun.YAML.parse(await Bun.file(`${Bun.argv[1]}/.github/workflows/ci.yml`).text()).jobs["android-artifact"];
+  const commands = job.steps.map(step => step.run);
+  const scaffold = commands.indexOf("make android-build");
+  const voice = commands.indexOf("make android-voice-test");
+  const phone = commands.indexOf("make android-test");
+  assert.ok(scaffold >= 0 && scaffold < voice && voice < phone,
+    "The Tauri build must generate the Gradle scaffold before the isolated voice and combined phone checks");
   const step = job.steps.find(s => s.name === "Sign and verify the optimized phone CI trial");
   await Bun.write(`${Bun.argv[2]}/sign.sh`, step.run);
   const setup = job.steps.find(s => s.name === "Configure isolated Android user directory");

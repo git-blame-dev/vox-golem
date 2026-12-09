@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: linux-ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -24,7 +28,7 @@ jobs:
           components: rustfmt, clippy
       - name: Install Linux build dependencies
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libssl-dev libxdo-dev cmake ninja-build clang lld llvm pkg-config jq p7zip-full espeak-ng ffmpeg xvfb
-      - run: cargo install tauri-cli --version 2.11.1 --locked
+      - uses: ./.github/actions/ci-tauri
       - name: Prepare deterministic synthetic speech tools
         run: |
           scripts/prepare-synthetic-speech-tools.sh "$RUNNER_TEMP/synthetic-speech"
@@ -55,6 +59,7 @@ jobs:
         with:
           toolchain: 1.95.0
           targets: aarch64-linux-android,armv7-linux-androideabi
+      - uses: ./.github/actions/ci-tauri
       - name: Configure isolated Android user directory
         run: |
           printf 'ANDROID_USER_HOME=%s/voxgolem-android-user\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -80,7 +85,6 @@ jobs:
           test -x "$pinned_sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nNDK_HOME=%s/ndk/28.2.13676358\n' \
             "$pinned_sdk" "$pinned_sdk" "$pinned_sdk" >> "$GITHUB_ENV"
-          cargo install tauri-cli --version 2.11.1 --locked
           bun install --frozen-lockfile
       - name: Fetch locked Rust dependencies for offline JNI builds
         run: |
@@ -94,10 +98,8 @@ jobs:
         run: make android-build
       - name: Check SDK-only voice without JNI tasks
         run: make android-voice-test
-      - name: Check SDK-only voice and native capture
-        run: make android-capture-test
-      - name: Check shared and phone Assistant
-        run: make android-assistant-test
+      - name: Check shared capture and phone Assistant
+        run: make android-test
       - name: Build the optimized ARM64 release app
         env:
           ORG_GRADLE_PROJECT_voxgolemCaptureTiming: 'false'
@@ -154,7 +156,7 @@ jobs:
           cp "$build/outputs/mapping/universalRelease/mapping.txt" android-optimized-ci/mapping.txt
           (cd android-optimized-ci && sha256sum vox-golem-android-optimized-ci-arm64.apk > SHA256SUMS)
       - name: Check and build debug and optimized Wear companions
-        run: make wear-test wear-build wear-performance
+        run: make wear-ci
       - name: Verify the APK signature
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose \
@@ -196,7 +198,7 @@ jobs:
           components: rustfmt, clippy
       - name: Install Linux build dependencies
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libssl-dev libxdo-dev cmake ninja-build clang lld llvm patchelf pkg-config xvfb
-      - run: cargo install tauri-cli --version 2.11.1 --locked
+      - uses: ./.github/actions/ci-tauri
       - name: Determine application version
         id: app_version
         run: |
@@ -250,7 +252,7 @@ jobs:
             '9e061bef1a8b611aeb2ea76d9a3bd7722b960ca1a9dff8e38d2ab51e5a8f5e5b' 'nsis_3.09-4ubuntu1_amd64.deb' | sha256sum -c -
           sudo apt-get install -y ./nsis-common_3.09-4ubuntu1_all.deb ./nsis_3.09-4ubuntu1_amd64.deb
           cargo install cargo-xwin --version 0.23.1 --locked
-          cargo install tauri-cli --version 2.11.1 --locked
+      - uses: ./.github/actions/ci-tauri
       - name: Determine application version
         id: app_version
         run: |
