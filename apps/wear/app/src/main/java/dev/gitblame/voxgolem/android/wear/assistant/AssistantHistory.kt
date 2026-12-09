@@ -3,16 +3,18 @@ package dev.gitblame.voxgolem.android.wear.assistant
 import dev.gitblame.voxgolem.assistant.runtime.AssistantState
 import org.json.JSONObject
 
+internal data class AssistantSource(val title: String, val url: String)
+
 internal data class AssistantTurn(
     val id: String, val prompt: String, val answer: String, val refusal: Boolean,
-    val requestKey: String? = null,
+    val requestKey: String? = null, val sources: List<AssistantSource> = emptyList(),
 )
 internal fun assistantPromptItemKey(requestKey: String): String = "prompt:request:$requestKey"
 internal fun assistantAnswerItemKey(requestKey: String): String = "answer:request:$requestKey"
 internal fun assistantPromptItemKey(turn: AssistantTurn, collisions: Set<String> = emptySet()): String =
-    turn.requestKey?.takeUnless { it in collisions }?.let(::assistantPromptItemKey) ?: "prompt:${assistantIdKey(turn.id)}"
+    turn.requestKey?.takeUnless { it in collisions }?.let(::assistantPromptItemKey) ?: "prompt:${turn.id}"
 internal fun assistantAnswerItemKey(turn: AssistantTurn, collisions: Set<String> = emptySet()): String =
-    turn.requestKey?.takeUnless { it in collisions }?.let(::assistantAnswerItemKey) ?: "answer:${assistantIdKey(turn.id)}"
+    turn.requestKey?.takeUnless { it in collisions }?.let(::assistantAnswerItemKey) ?: "answer:${turn.id}"
 
 /** Derived once for the displayed page; request identity is not durable turn uniqueness. */
 internal class AssistantTurnItemKeys(turns: List<AssistantTurn>, projectedRequestKey: String? = null) {
@@ -28,7 +30,7 @@ internal class AssistantTurnItemKeys(turns: List<AssistantTurn>, projectedReques
     init {
         val keys = mutableSetOf<String>()
         turns.forEachIndexed { index, turn ->
-            val id = assistantIdKey(turn.id)
+            val id = turn.id
             val prompt = prompt(turn)
             val answer = answer(turn)
             keys += prompt
@@ -134,25 +136,19 @@ internal class AssistantHistory(
                     require(nextCursor == null || (nextCursor != before && nextCursor !in cursors))
                     val records = page.getJSONArray("turns")
                     val turns = (0 until records.length()).map { index ->
-                        val operation = records.getJSONObject(index).getJSONObject("operation")
-                        val body = operation.getJSONObject("body")
-                        require(body.getString("kind") == "turn_completed")
-                        require(assistantIdKey(body.getJSONObject("conversation").toString()) == selected.conversation)
-                        val answer = body.getJSONObject("answer")
-                        val refusal = answer.getString("kind") == "refusal"
-                        require(refusal || answer.getString("kind") == "text")
-                        AssistantTurn(operation.getJSONObject("id").toString(), body.getString("prompt"),
-                            answer.getString(if (refusal) "reason" else "text"), refusal, body.assistantRequestKey())
+                        val turn = records.getJSONObject(index)
+                        require(turn.getJSONObject("execution_id").getString("session_id") == selected.conversation)
+                        turn.displayTurn()
                     }
-                    require(turns.map { assistantIdKey(it.id) }.distinct().size == turns.size)
-                    val oldById = snapshot.turns.associateBy { assistantIdKey(it.id) }
-                    turns.forEach { turn -> oldById[assistantIdKey(turn.id)]?.let { require(it.prompt == turn.prompt && it.answer == turn.answer && it.refusal == turn.refusal) } }
+                    require(turns.map { it.id }.distinct().size == turns.size)
+                    val oldById = snapshot.turns.associateBy { it.id }
+                    turns.forEach { turn -> oldById[turn.id]?.let { require(it.prompt == turn.prompt && it.answer == turn.answer && it.refusal == turn.refusal && it.sources == turn.sources) } }
                     val merged = if (before != null) {
                         if (nextCursor != null) require(turns.isNotEmpty())
-                        turns.filter { assistantIdKey(it.id) !in oldById } + snapshot.turns
+                        turns.filter { it.id !in oldById } + snapshot.turns
                     } else {
                         val oldHead = snapshot.head?.let(::assistantIdKey)
-                        val intersection = turns.indexOfFirst { assistantIdKey(it.id) == oldHead }
+                        val intersection = turns.indexOfFirst { it.id == oldHead }
                         if (intersection >= 0 && snapshot.turns.isNotEmpty()) snapshot.turns + turns.drop(intersection + 1)
                         else turns
                     }
@@ -171,10 +167,42 @@ internal class AssistantHistory(
 }
 
 internal fun assistantIdKey(value: String): String = JSONObject(value).let { "${it.getString("replica")}:${it.getString("sequence")}" }
-private fun JSONObject.assistantRequestKey(): String? {
-    val request = optJSONObject("request") ?: return null
-    val replica = request.opt("replica") as? String ?: return null
-    val sequence = request.opt("sequence") as? String ?: return null
-    return if (replica.isNotBlank() && sequence.isNotBlank()) "$replica:$sequence" else null
+private fun JSONObject.displayTurn(): AssistantTurn {
+    val user = getJSONObject("user")
+    val answer = getJSONObject("answer")
+    val content = answer.getJSONObject("content")
+    val links = getJSONArray("sources")
+    val sources = (0 until links.length()).map { index ->
+        val source = links.getJSONObject(index)
+        AssistantSource(source.getString("title"), source.getString("url"))
+    }
+    return AssistantTurn(
+        id = answer.getString("id"),
+        prompt = user.getJSONObject("content").getString("text"),
+        answer = watchAnswerText(content.getString("text"), sources),
+        refusal = content.getString("kind") == "refusal",
+        requestKey = getJSONObject("execution_id").getString("generation"),
+        sources = sources,
+    )
 }
+
+/** Only elide destinations retained in the phone’s source list. Other links can be part of the answer. */
+internal fun watchAnswerText(text: String, sources: List<AssistantSource>): String {
+    if (sources.none { it.url in text }) return text
+    val urls = sources.map { it.url }.sortedByDescending { it.length }.joinToString("|", transform = Regex::escape)
+    val citation = Regex("""\[([^\]\n]*)\]\((?:$urls)\)|<($urls)>|(?:$urls)(?=$|\s|[)\]]|[.,;:!?](?=\s|$))""")
+    return text.lineSequence().mapNotNull { line ->
+        if (!citation.containsMatchIn(line)) return@mapNotNull line
+        val remaining = citation.replace(line) { match ->
+            match.groupValues[1].takeUnless { label ->
+                sources.any { it.url == label } || label.all(Char::isDigit)
+            }.orEmpty()
+        }.replace(Regex("""\(\s*\)|\[\s*\]"""), "").trimEnd()
+        val label = remaining.trim().removePrefix("- ").removePrefix("* ").trimEnd(':', ' ', '-', '—')
+        if (label.isEmpty() || label in listOf("•", "*", ".") || sources.any { it.title == label } ||
+            label.equals("Source", true) || label.equals("Sources", true)) null
+        else remaining.replace(Regex(""" +([.,;!?])"""), "$1").replace(Regex(""" {2,}"""), " ")
+    }.joinToString("\n").trimEnd().removeSuffix("\nSources:").removeSuffix("\nSource:").trimEnd()
+}
+
 private fun JSONObject.nullableObject(name: String): String? = if (isNull(name)) null else getJSONObject(name).toString()

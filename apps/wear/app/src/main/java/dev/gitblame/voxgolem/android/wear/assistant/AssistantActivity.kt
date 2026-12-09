@@ -205,7 +205,7 @@ open class AssistantActivity : ComponentActivity() {
         promptSource = state
         historyState = historyMemory.snapshot
         history = AssistantHistory(request = { before, settled ->
-            client.history(before) { page, projection -> handler.post { settled(page, projection) } }
+            client.history(before, display = true) { page, projection -> handler.post { settled(page, projection) } }
         }, initial = historyState) { historyState = it; historyMemory.snapshot = it; projectPrompts() }
         projectPrompts()
         input = AssistantImeSession(savedInstanceState?.getBoolean("assistant.editor.pending") ?: false)

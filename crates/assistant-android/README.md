@@ -217,7 +217,11 @@ The explicitly started
 [ConversationLoopController](src/main/java/dev/gitblame/voxgolem/assistant/speech/ConversationLoopController.kt)
 allows one generation per final utterance, optional TTS and then a next-turn timer.
 Stop invalidates the epoch and retires recognition, generation, playback and timers;
-foregrounding or SDK errors do not restart the loop.
+foregrounding alone never restarts the loop. On an automatic Talk follow-up, an
+empty result, speech timeout or no-match within five seconds of readiness permits
+one more microphone admission after successful retirement. Speech onset, nonblank
+partial text, explicit finish, or an archived recording suppress this retry.
+Ordinary dictation and the first voice turn use the provider’s normal endpointing.
 Phone/Wear derive speech from the canonical answer/refusal; there is no parallel
 `speechText` result field. Normal no-match (`recognition_error_7`) remains a failed
 recognition, not a successful final or automatic Send. `recognitionUiError` hides

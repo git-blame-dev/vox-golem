@@ -87,7 +87,7 @@ class EnginePhoneSnapshotTest {
                 calls += request.getString("kind")
                 if (rejectContext) {
                     val inner = request.getJSONObject("request")
-                    if (!inner.isNull("read") && inner.getJSONObject("read").getString("kind") == "context") {
+                    if (!inner.isNull("read") && inner.getJSONObject("read").getString("kind") == "display") {
                         val base = JSONObject(evaluateOwnedRead.invoke(store, JSONObject(raw).apply {
                             getJSONObject("request").put("read", JSONObject.NULL)
                         }.toString()) as String)
@@ -120,9 +120,9 @@ class EnginePhoneSnapshotTest {
             val captured = engine.snapshot()
             val revision = JSONObject(captured.viewJson).getString("revision")
             val raw = JSONObject().put("revision", revision)
-                .put("conversation", conversation).put("parent", head).put("turns", JSONArray()).toString()
+                .put("conversation", conversation).put("head", head).put("turns", JSONArray()).toString()
             val result = AssistantRequestResult("synthetic-client", status = "complete", revision = revision,
-                recordJson = "{\"syntheticDurableRecord\":true}", terminalContextJson = raw)
+                terminalContextJson = raw)
             val durableTurn = JSONObject().put("id", "synthetic-durable-turn")
             val voiceContext = JSONObject().put("conversation", "synthetic-committed-conversation").put("selectedHead", "synthetic-committed-head")
             val outcome = JSONObject().put("kind", "completed").put("save_disposition", "saved")

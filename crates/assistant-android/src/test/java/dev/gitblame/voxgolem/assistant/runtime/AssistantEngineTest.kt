@@ -937,7 +937,7 @@ class AssistantEngineTest {
         store.beforeCompare = { engine.stop() }
         settle(); store.beforeCompare = null
         assertEquals("cancelled", result!!.status)
-        assertNull(result!!.recordJson)
+        assertNull(result!!.committedReply)
         assertEquals(1, store.snapshot().getJSONArray("records").length())
         assertEquals(1, store.publications().length())
         assertEquals("Synthetic prompt", state.draft)
@@ -950,7 +950,7 @@ class AssistantEngineTest {
         store.beforeCommit = { engine.stop() }
         settle(); store.beforeCommit = null
         assertEquals("complete", result!!.status)
-        assertNotNull(result!!.recordJson)
+        assertNotNull(result!!.committedReply)
         assertEquals(2, store.snapshot().getJSONArray("records").length())
         assertEquals("", state.draft)
         assertEquals("", store.draft(JSONObject(state.conversation!!)).getString("text"))
@@ -972,7 +972,7 @@ class AssistantEngineTest {
             assertTrue(returned.await(2, java.util.concurrent.TimeUnit.SECONDS))
             io.drain()
             assertEquals("complete", result!!.status)
-            assertNotNull(result!!.recordJson)
+            assertNotNull(result!!.committedReply)
             assertEquals(2, store.snapshot().getJSONArray("records").length())
             assertEquals("", state.draft)
         } finally { store.beforeCommit = null; stopper?.join(2_000) }
@@ -996,7 +996,7 @@ class AssistantEngineTest {
             settle()
             assertEquals("complete", result!!.status)
             assertEquals("saved_local_state_failed", result!!.code)
-            assertNotNull(result!!.recordJson)
+            assertNotNull(result!!.committedReply)
             assertEquals(2, store.snapshot().getJSONArray("records").length())
             assertEquals("", store.draft(JSONObject(tested.snapshot().conversation!!)).getString("text"))
         } finally { store.beforeCommit = null; tested.stop(); io.drain() }
@@ -1007,7 +1007,7 @@ class AssistantEngineTest {
         io.drain(); failPostCommitSelection(); settle()
         assertEquals("complete", result!!.status)
         assertEquals("saved_local_state_failed", result!!.code)
-        assertNotNull(result!!.recordJson)
+        assertNotNull(result!!.committedReply)
         assertEquals(2, store.snapshot().getJSONArray("records").length())
         assertEquals("", state.draft)
         assertEquals("", store.draft(JSONObject(state.conversation!!)).getString("text"))
@@ -1244,10 +1244,10 @@ class AssistantEngineTest {
         var result: AssistantRequestResult? = null
         engine.submit("synthetic-speech-projection", "Synthetic question", resultListener = AssistantResultListener { final, _ -> result = final })
         io.drain(); settle()
-        val stored = JSONObject(result!!.recordJson!!).getJSONObject("operation").getJSONObject("body")
-        assertEquals("Synthetic answer", stored.getJSONObject("answer").getString("text"))
+        val stored = result!!.committedReply!!.turn
+        assertEquals("Synthetic answer", stored.getJSONObject("answer").getJSONObject("content").getString("text"))
         assertEquals("https://example.test/synthetic", stored.getJSONArray("sources").getJSONObject(0).getString("url"))
-        assertFalse(result!!.recordJson!!.contains("speechText"))
+        assertFalse(stored.toString().contains("speechText"))
         var spoken: String? = null
         AssistantEnginePort(engine).sendFinal("Synthetic spoken followup") { terminal ->
             spoken = (terminal as dev.gitblame.voxgolem.assistant.speech.GenerationResult.Complete).finalText
@@ -1412,7 +1412,7 @@ class AssistantEngineTest {
         assertEquals(2, provider.requests.size)
     }
 
-    @Test fun correlatedSubmitReportsCommittedRecordAndSnapshotExactlyOnce() {
+    @Test fun correlatedSubmitReportsCommittedTurnAndSnapshotExactlyOnce() {
         val results = mutableListOf<AssistantRequestResult>()
         val snapshots = mutableListOf<AssistantState>()
         engine.submit("synthetic-client-1", "Synthetic correlated question", resultListener = AssistantResultListener { result, projection ->
@@ -1422,12 +1422,11 @@ class AssistantEngineTest {
         assertEquals(1, results.size)
         assertEquals("synthetic-client-1", results.single().clientRequestToken)
         assertEquals("complete", results.single().status)
-        assertNotNull(results.single().recordJson)
+        assertNotNull(results.single().committedReply)
         assertEquals(results.single().revision, JSONObject(snapshots.single().viewJson).getString("revision"))
         assertFalse(JSONObject(snapshots.single().viewJson).has("records"))
         assertEquals(1, JSONObject(snapshots.single().viewJson).getInt("conversation_count"))
-        assertEquals("Synthetic final answer", JSONObject(results.single().recordJson!!).getJSONObject("operation")
-            .getJSONObject("body").getJSONObject("answer").getString("text"))
+        assertEquals("Synthetic final answer", results.single().committedReply!!.turn.getJSONObject("answer").getJSONObject("content").getString("text"))
         assertNull(results.single().terminalContextJson)
     }
 
@@ -1442,7 +1441,7 @@ class AssistantEngineTest {
         assertEquals(result!!.revision, context.getString("revision"))
         assertEquals(context.getString("revision"), JSONObject(terminalState!!.viewJson).getString("revision"))
         assertFalse(terminalState!!.busy)
-        assertEquals(JSONObject(result!!.recordJson!!).toString(), context.getJSONArray("turns").getJSONObject(0).toString())
+        assertEquals(result!!.committedReply!!.turn.toString(), context.getJSONArray("turns").getJSONObject(0).toString())
     }
 
     @Test fun terminalContextFenceRejectsExternalCanonicalAndLocalSelectionChanges() {
@@ -1464,7 +1463,7 @@ class AssistantEngineTest {
         assertFalse(engine.terminalContextStillCurrent(terminal.copy(terminalContextJson = wrongContext), projection))
         store.createConversation("Synthetic external canonical mutation")
         assertFalse(engine.terminalContextStillCurrent(terminal, projection))
-        assertNotNull(terminal.recordJson)
+        assertNotNull(terminal.committedReply)
         assertEquals("complete", terminal.status)
     }
 
@@ -1503,7 +1502,7 @@ class AssistantEngineTest {
             }, preparePhoneContext = true)
         queue.drain()
         assertEquals(1, calls.size)
-        assertEquals("context", calls.single().getJSONObject("request").getJSONObject("read").getString("kind"))
+        assertEquals("display", calls.single().getJSONObject("request").getJSONObject("read").getString("kind"))
         instance.resume(); queue.drain()
         assertEquals(1, calls.size)
         instance.selectedContext { _, _ -> }; queue.drain()
@@ -1708,8 +1707,8 @@ class AssistantEngineTest {
         val result = mutableListOf<AssistantRequestResult>()
         engine.submit("synthetic-client-1", "Synthetic question", resultListener = AssistantResultListener { terminal, _ -> result += terminal })
         io.drain(); settle()
-        val request = JSONObject(result.single().recordJson!!).getJSONObject("operation").getJSONObject("body").getJSONObject("request")
-        assertEquals("synthetic-client-1", engine.clientTokenForDurableRequest(request.getString("replica"), request.getString("sequence")))
+        val request = result.single().committedReply!!.turn.getJSONObject("execution_id").getString("generation")
+        assertEquals("synthetic-client-1", engine.clientTokenForDurableRequest(request))
         var context: String? = null
         var projection: AssistantState? = null
         engine.selectedContext { value, snapshot -> context = value; projection = snapshot }
@@ -1720,7 +1719,7 @@ class AssistantEngineTest {
         assertFalse(refreshed)
         io.drain()
         assertTrue(refreshed)
-        assertEquals("synthetic-client-1", engine.clientTokenForDurableRequest(request.getString("replica"), request.getString("sequence")))
+        assertEquals("synthetic-client-1", engine.clientTokenForDurableRequest(request))
     }
 
     @Test fun bundledContextAndHistoryUseOneFreshSnapshotEachAndPersistNativeFastForward() {
@@ -1745,7 +1744,7 @@ class AssistantEngineTest {
             }
             io.drain()
             assertEquals(listOf("projection"), calls.map { it.getString("kind") })
-            assertEquals(descendant.toString(), selected!!.getJSONObject("parent").toString())
+            assertEquals(descendant.toString(), selected!!.getJSONObject("head").toString())
             assertEquals(descendant.toString(), store.localState().getJSONObject("selected_head").toString())
             val revision = selected!!.getString("revision")
             calls.clear()

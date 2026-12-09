@@ -30,7 +30,7 @@ class PhoneBenchmarkReadinessTest {
 
     private fun projection(available: Boolean) = PhoneSnapshotEncoder.encode(
         AssistantState(model = "custom-luna-none"), null,
-        PhonePreferences.defaults().put("instant", "custom-luna-none"), emptyMap(), providerAvailable = available)
+        PhonePreferences.defaults().put("instant", "custom-luna-none"), providerAvailable = available)
 
     @Test fun unavailableProductionProjectionPreventsAskForMissingOrExpiredCredentials() {
         val admission = PhoneBenchmarkAdmission(BenchmarkVoiceContract.legacy("Synthetic input"))

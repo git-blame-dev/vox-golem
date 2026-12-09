@@ -2,20 +2,10 @@ package dev.gitblame.voxgolem.assistant.runtime
 
 import dev.gitblame.voxgolem.assistant.speech.EnginePort
 import dev.gitblame.voxgolem.assistant.speech.GenerationResult
-import dev.gitblame.voxgolem.assistant.speech.VoiceInputContext
-import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import dev.gitblame.voxgolem.assistant.recognition.RecordedAudioResult
 import dev.gitblame.voxgolem.assistant.AssistantTiming
-
-/** Reply ownership comes from the committed turn, never a subsequently reconciled selection. */
-fun committedVoiceInputContext(record: JSONObject): VoiceInputContext {
-    val operation = record.getJSONObject("operation")
-    val body = operation.getJSONObject("body")
-    require(body.getString("kind") == "turn_completed")
-    return VoiceInputContext(body.getJSONObject("conversation").toString(), operation.getJSONObject("id").toString())
-}
 
 /** Durable completion and explicitly subscribed provisional speech share one request-token owner. */
 class AssistantEnginePort(private val engine: AssistantEngine) : EnginePort {
@@ -51,11 +41,10 @@ class AssistantEnginePort(private val engine: AssistantEngine) : EnginePort {
             token.compareAndSet(request, null)
             val final = try {
                 if (result.code == "saved_local_state_failed") GenerationResult.Failed(result.code)
-                else if (result.status == "complete" && result.recordJson != null) {
-                    val record = JSONObject(result.recordJson)
-                    val answer = record.getJSONObject("operation").getJSONObject("body").getJSONObject("answer")
-                    GenerationResult.Complete(answer.getString(if (answer.getString("kind") == "refusal") "reason" else "text"),
-                        committedVoiceInputContext(record), audio)
+                else if (result.status == "complete" && result.committedReply != null) {
+                    val reply = result.committedReply
+                    GenerationResult.Complete(reply.turn.getJSONObject("answer").getJSONObject("content").getString("text"),
+                        reply.owner, audio)
                 } else GenerationResult.Failed(result.code ?: "generation_failed")
             } catch (_: RuntimeException) { GenerationResult.Failed("invalid_saved_record") }
             onTerminal(final)

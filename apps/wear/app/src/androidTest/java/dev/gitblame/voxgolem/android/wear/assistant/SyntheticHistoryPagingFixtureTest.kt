@@ -93,8 +93,12 @@ class SyntheticHistoryPagingFixtureTest {
                 runtime.selectedContext { raw, state -> done(HistoryResult(raw, state)) }
             }
             assertSelection(contextResult.state, conversation, mainHead)
-            assertTrue("The actual runtime must return selected provider context", contextResult.raw != null)
-            val context = JSONObject(contextResult.raw!!)
+            val display = JSONObject(requireNotNull(contextResult.raw))
+            assertTrue(sameId(display.getJSONObject("head"), mainHead))
+            assertEquals(mainIds.takeLast(20).map { "${it.getString("replica")}:${it.getString("sequence")}" },
+                display.getJSONArray("turns").objects().map { it.getJSONObject("answer").getString("id") })
+
+            val context = store.context(conversation, mainHead)
             assertEquals(20, context.getJSONArray("turns").length())
             assertEquals(20, context.getJSONArray("ancestor_ids").length())
             assertTrue("Provider context must retain only the last twenty main-branch turns",

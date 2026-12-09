@@ -212,6 +212,7 @@ class AssistantStore(
         provenance: JSONObject,
         sources: JSONArray = JSONArray(),
         toolOutcome: JSONObject? = null,
+        projectForDisplay: Boolean = false,
         commitAdmission: (() -> Boolean) -> Boolean = { it() },
     ): JSONObject = locked(AssistantDiagnosticJournal.StorageCall.COMPLETE) {
         val body = measure("kotlin_request_encode") {
@@ -229,13 +230,13 @@ class AssistantStore(
             beforeCommit?.invoke()
             val command = JSONObject().put("completion", body)
             toolOutcome?.let { command.put("tool_outcome", it) }
-            result = call("complete", command) as JSONObject
+            result = call(if (projectForDisplay) "complete_display" else "complete", command) as JSONObject
             true
         }
         if (!admitted) throw AssistantRevisionBusyException()
         val completed = checkNotNull(result)
         if (!completed.getBoolean("saved")) throw AssistantCompletionSuppressedException()
-        completed.getJSONObject("record")
+        if (projectForDisplay) completed else completed.getJSONObject("record")
     }
 
     fun selectConversation(conversation: JSONObject?, selectedHead: JSONObject?) = locked(AssistantDiagnosticJournal.StorageCall.SELECT) {
