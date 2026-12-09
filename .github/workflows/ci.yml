@@ -89,6 +89,15 @@ jobs:
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nNDK_HOME=%s/ndk/28.2.13676358\n' \
             "$pinned_sdk" "$pinned_sdk" "$pinned_sdk" >> "$GITHUB_ENV"
       - run: bun install --frozen-lockfile
+      - name: Cache Rust dependencies for the phone and its JNI tests
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          env-vars: NDK_HOME
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: |
+            . -> target
+            . -> apps/android-tauri/src-tauri/gen/android/build/assistant-android/rust-native
       - &android-fetch
         name: Fetch locked Rust dependencies for offline JNI builds
         run: |
