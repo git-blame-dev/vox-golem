@@ -274,7 +274,10 @@ wear-build: check-wear-tools
 wear-performance: check-wear-tools
 	$(wear_gradle) :app:assemblePerformance
 
-.PHONY: wear-ci
+.PHONY: wear-ci wear-apks
+wear-apks: check-wear-tools
+	$(wear_gradle) :app:assembleDebug :app:assemblePerformance
+
 wear-ci: check-wear-tools
 	$(wear_gradle) $(wear_checks) :app:assembleDebug :app:assemblePerformance
 

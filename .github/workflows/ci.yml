@@ -43,7 +43,8 @@ jobs:
       JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-      - name: Cache Android test and build dependencies
+      - &android-cache
+        name: Cache Android test and build dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -64,7 +65,8 @@ jobs:
         run: |
           printf 'ANDROID_USER_HOME=%s/voxgolem-android-user\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/voxgolem-android-user"
-      - name: Configure the pinned Android build tools
+      - &android-sdk
+        name: Configure the pinned Android build tools
         run: |
           test -x "$JAVA_HOME_21_X64/bin/java"
           printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -85,8 +87,9 @@ jobs:
           test -x "$pinned_sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nNDK_HOME=%s/ndk/28.2.13676358\n' \
             "$pinned_sdk" "$pinned_sdk" "$pinned_sdk" >> "$GITHUB_ENV"
-          bun install --frozen-lockfile
-      - name: Fetch locked Rust dependencies for offline JNI builds
+      - run: bun install --frozen-lockfile
+      - &android-fetch
+        name: Fetch locked Rust dependencies for offline JNI builds
         run: |
           host_target="$(rustc -vV | sed -n 's/^host: //p')"
           test -n "$host_target"
@@ -155,8 +158,8 @@ jobs:
           done
           cp "$build/outputs/mapping/universalRelease/mapping.txt" android-optimized-ci/mapping.txt
           (cd android-optimized-ci && sha256sum vox-golem-android-optimized-ci-arm64.apk > SHA256SUMS)
-      - name: Check and build debug and optimized Wear companions
-        run: make wear-ci
+      - name: Build debug and optimized Wear companions
+        run: make wear-apks
       - name: Verify the APK signature
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose \
@@ -182,6 +185,23 @@ jobs:
         with:
           name: vox-golem-wear-performance
           path: apps/wear/app/build/outputs/apk/performance/app-performance.apk
+
+  wear-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - *android-cache
+      - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c
+        with:
+          toolchain: 1.95.0
+          targets: armv7-linux-androideabi
+      - uses: ./.github/actions/ci-tauri
+      - *android-sdk
+      - *android-fetch
+      - run: make wear-test
 
   native-artifact:
     runs-on: ubuntu-24.04
@@ -279,7 +299,7 @@ jobs:
           path: windows-package
 
   mobile-release:
-    needs: [test, android-artifact, native-artifact, windows-artifact]
+    needs: [test, android-artifact, wear-test, native-artifact, windows-artifact]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ANDROID_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-24.04
     environment: android-release
