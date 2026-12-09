@@ -169,6 +169,8 @@ pub struct CustomOpenAiUsage {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CustomOpenAiTimings {
     pub headers_at: Duration,
+    /// First HTTP dispatch to its response headers, excluding pre-dispatch preparation.
+    pub dispatch_to_headers: Duration,
     pub first_text_at: Option<Duration>,
     pub completed_at: Duration,
 }
@@ -315,17 +317,46 @@ struct TransportActivity {
     recent: Option<Instant>,
     active_attempt: Option<u64>,
     next_attempt: u64,
+    probe_started: Option<Instant>,
+    probe_finished: Option<(Instant, &'static str)>,
+    last_skip: Option<&'static str>,
+}
+
+/// Last transport probe on this pool as observed during the first dispatch callback.
+/// Ages describe the HEAD probe. Socket reuse requires a separate observation.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrewarmSnapshot {
+    prewarm_state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prewarm_skip: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prewarm_started_ago_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prewarm_finished_ago_ms: Option<u64>,
 }
 
 struct PrewarmAttempt {
     activity: std::sync::Arc<std::sync::Mutex<TransportActivity>>,
     id: u64,
+    result: Option<Result<(), CustomOpenAiError>>,
 }
 
 impl Drop for PrewarmAttempt {
     fn drop(&mut self) {
         if let Ok(mut activity) = self.activity.lock() {
             if activity.active_attempt == Some(self.id) {
+                let finished = Instant::now();
+                let status = match &self.result {
+                    Some(Ok(())) => {
+                        activity.recent = Some(finished);
+                        "response_received"
+                    }
+                    Some(Err(CustomOpenAiError::Timeout)) => "timed_out",
+                    Some(Err(_)) => "failed",
+                    None => "cancelled",
+                };
+                activity.probe_finished = Some((finished, status));
                 activity.active_attempt = None;
             }
         }
@@ -378,6 +409,29 @@ impl CustomOpenAiClient {
         }
     }
 
+    /// A contended observation stays missing so diagnostics never queue the foreground send.
+    pub fn prewarm_snapshot(&self) -> Option<PrewarmSnapshot> {
+        let activity = self.activity.try_lock().ok()?;
+        let now = Instant::now();
+        let age_ms = |instant| {
+            now.duration_since(instant)
+                .as_millis()
+                .min(u64::MAX as u128) as u64
+        };
+        Some(PrewarmSnapshot {
+            prewarm_state: if activity.active_attempt.is_some() {
+                "in_flight"
+            } else {
+                activity
+                    .probe_finished
+                    .map_or("unobserved", |(_, status)| status)
+            },
+            prewarm_skip: activity.last_skip,
+            prewarm_started_ago_ms: activity.probe_started.map(age_ms),
+            prewarm_finished_ago_ms: activity.probe_finished.map(|(at, _)| age_ms(at)),
+        })
+    }
+
     pub async fn prewarm(&self) -> Result<(), CustomOpenAiError> {
         if self.config.model == CustomOpenAiModel::LocalFast {
             return Ok(());
@@ -390,19 +444,28 @@ impl CustomOpenAiClient {
                 .lock()
                 .map_err(|_| CustomOpenAiError::Transport)?;
             let now = Instant::now();
-            if guard.active_attempt.is_some()
-                || guard.recent.is_some_and(|instant| {
-                    now.saturating_duration_since(instant) < PREWARM_COOLDOWN
-                })
+            guard.last_skip = if guard.active_attempt.is_some() {
+                Some("in_flight")
+            } else if guard
+                .recent
+                .is_some_and(|instant| now.duration_since(instant) < PREWARM_COOLDOWN)
             {
+                Some("recent_activity")
+            } else {
+                None
+            };
+            if guard.last_skip.is_some() {
                 None
             } else {
+                guard.probe_started = Some(now);
+                guard.probe_finished = None;
                 guard.next_attempt = guard.next_attempt.wrapping_add(1);
                 let id = guard.next_attempt;
                 guard.active_attempt = Some(id);
                 Some(PrewarmAttempt {
                     activity: self.activity.clone(),
                     id,
+                    result: None,
                 })
             }
         };
@@ -421,8 +484,8 @@ impl CustomOpenAiClient {
             return auth_check.await;
         };
         let transport_warm = async {
-            let _attempt = attempt;
-            tokio::time::timeout_at(deadline, async {
+            let mut attempt = attempt;
+            let result = tokio::time::timeout_at(deadline, async {
                 #[cfg(feature = "app-benchmark")]
                 crate::app_benchmark::validate_generation(&self.config)?;
                 let response = self
@@ -433,11 +496,12 @@ impl CustomOpenAiClient {
                     .await
                     .map_err(map_transport_error)?;
                 response.bytes().await.map_err(map_transport_error)?;
-                self.record_transport_active();
                 Ok(())
             })
             .await
-            .map_err(|_| CustomOpenAiError::Timeout)?
+            .unwrap_or(Err(CustomOpenAiError::Timeout));
+            attempt.result = Some(result.clone());
+            result
         };
         let (auth_result, transport_result) = tokio::join!(auth_check, transport_warm);
         auth_result?;
@@ -633,7 +697,8 @@ impl CustomOpenAiClient {
             }
         }
         let request_builder = request_builder.body(request);
-        on_dispatch(Instant::now());
+        let dispatched = Instant::now();
+        on_dispatch(dispatched);
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             return Err(CustomOpenAiError::Timeout);
@@ -645,7 +710,7 @@ impl CustomOpenAiClient {
             .send()
             .await
             .map_err(map_transport_error)?;
-        let headers_at = started.elapsed();
+        let headers = Instant::now();
         self.record_transport_active();
         if !response.status().is_success() {
             return Err(map_http_status(response.status()));
@@ -728,7 +793,8 @@ impl CustomOpenAiClient {
             service_tier,
             usage,
             timings: CustomOpenAiTimings {
-                headers_at,
+                headers_at: headers.duration_since(started),
+                dispatch_to_headers: headers.duration_since(dispatched),
                 first_text_at,
                 completed_at,
             },
@@ -1657,6 +1723,7 @@ mod tests {
         listener: TcpListener,
         accepted: std::sync::Arc<AtomicU64>,
         observed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        close_after_head: bool,
     ) {
         let mut workers = tokio::task::JoinSet::new();
         loop {
@@ -1667,7 +1734,7 @@ mod tests {
                 loop {
                     let mut request = Vec::new();
                     let mut buffer = [0_u8; 4096];
-                    loop {
+                    let headers = loop {
                         let count = socket.read(&mut buffer).await.unwrap();
                         if count == 0 {
                             return;
@@ -1677,15 +1744,26 @@ mod tests {
                             let headers = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
                             let length = headers.lines().find_map(|line| {
                                 line.strip_prefix("content-length:")?.trim().parse::<usize>().ok()
-                            }).unwrap();
+                            }).unwrap_or(0);
                             if request.len() >= end + 4 + length {
-                                observed.lock().unwrap().push(headers.lines().find(|line| {
-                                    line.starts_with("authorization:")
-                                }).unwrap().to_string());
-                                break;
+                                break headers;
                             }
                         }
+                    };
+                    if headers.starts_with("head ") {
+                        observed.lock().unwrap().push(headers);
+                        let connection = if close_after_head { "close" } else { "keep-alive" };
+                        let response = format!("HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: {connection}\r\n\r\n");
+                        socket.write_all(response.as_bytes()).await.unwrap();
+                        if close_after_head {
+                            return;
+                        }
+                        continue;
                     }
+                    assert!(headers.starts_with("post "));
+                    observed.lock().unwrap().push(headers.lines().find(|line| {
+                        line.starts_with("authorization:")
+                    }).unwrap().to_string());
                     let body = concat!(
                         "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Synthetic answer\"}\n\n",
                         "data: {\"type\":\"response.completed\",\"response\":{}}\n\n"
@@ -1717,7 +1795,7 @@ mod tests {
             runtime.block_on(async {
                 let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
                 address_tx.send(listener.local_addr().unwrap()).unwrap();
-                let task = tokio::spawn(pool_server(listener, accepted, Default::default()));
+                let task = tokio::spawn(pool_server(listener, accepted, Default::default(), false));
                 let _ = stop_rx.await;
                 task.abort();
                 let _ = task.await;
@@ -1782,6 +1860,7 @@ mod tests {
             listener,
             connections.clone(),
             authorizations.clone(),
+            false,
         ));
         let auth_dir = crate::test_support::TestDir::new("pool-auth");
         let path = auth_dir.path().join("auth.json");
@@ -1897,7 +1976,12 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let observed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(pool_server(listener, Default::default(), observed.clone()));
+        let server = tokio::spawn(pool_server(
+            listener,
+            Default::default(),
+            observed.clone(),
+            false,
+        ));
         let auth_dir = crate::test_support::TestDir::new("dispatch-auth");
         let path = auth_dir.path().join("auth.json");
         std::fs::write(
@@ -1982,7 +2066,10 @@ mod tests {
                     >= visible.get().unwrap() + Duration::from_millis(80),
                 "legacy clock must still include preparation"
             );
-            assert!(response.timings.headers_at >= Duration::from_millis(80));
+            assert!(
+                response.timings.headers_at
+                    >= response.timings.dispatch_to_headers + Duration::from_millis(80)
+            );
             assert!(response.timings.completed_at >= response.timings.first_text_at.unwrap());
         }
         server.abort();
@@ -2549,8 +2636,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prewarm_warms_transport_without_exposing_authorization_and_deduplicates_across_reused_pool(
-    ) {
+    async fn prewarm_socket_is_reused_for_first_model_request() {
+        verify_first_request_after_prewarm(false).await;
+    }
+
+    #[tokio::test]
+    async fn first_model_request_reconnects_after_prewarm_socket_is_closed() {
+        verify_first_request_after_prewarm(true).await;
+    }
+
+    async fn verify_first_request_after_prewarm(close_after_head: bool) {
         let dir = crate::test_support::TestDir::new("prewarm-auth");
         let auth_path = dir.path().join("auth.json");
         std::fs::write(
@@ -2560,33 +2655,14 @@ mod tests {
         .unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let endpoint = format!("http://{}/v1/responses", listener.local_addr().unwrap());
-        let head_requests = std::sync::Arc::new(AtomicU64::new(0));
-        let seen = head_requests.clone();
-        let server = tokio::spawn(async move {
-            loop {
-                let Ok((mut socket, _)) = listener.accept().await else {
-                    break;
-                };
-                let mut bytes = Vec::new();
-                let mut buffer = [0_u8; 2048];
-                while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
-                    let count = socket.read(&mut buffer).await.unwrap();
-                    if count == 0 {
-                        break;
-                    }
-                    bytes.extend_from_slice(&buffer[..count]);
-                }
-                let headers = String::from_utf8_lossy(&bytes).to_ascii_lowercase();
-                assert!(headers.starts_with("head /v1/responses "));
-                assert!(!headers.contains("authorization:"));
-                assert!(!headers.contains("chatgpt-account-id:"));
-                seen.fetch_add(1, Ordering::SeqCst);
-                socket
-                    .write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n")
-                    .await
-                    .unwrap();
-            }
-        });
+        let accepted = std::sync::Arc::new(AtomicU64::new(0));
+        let observed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let server = tokio::spawn(pool_server(
+            listener,
+            accepted.clone(),
+            observed.clone(),
+            close_after_head,
+        ));
         let config = CustomOpenAiConfig {
             endpoint: endpoint.clone(),
             auth_path: auth_path.clone(),
@@ -2595,7 +2671,6 @@ mod tests {
         };
         let client = CustomOpenAiClient::new(config).unwrap();
         client.prewarm().await.unwrap();
-        assert_eq!(head_requests.load(Ordering::SeqCst), 1);
 
         let reused = client
             .with_reused_transport(CustomOpenAiConfig {
@@ -2606,7 +2681,24 @@ mod tests {
             })
             .unwrap();
         reused.prewarm().await.unwrap();
-        assert_eq!(head_requests.load(Ordering::SeqCst), 1);
+        let probe = reused.prewarm_snapshot().unwrap();
+        assert_eq!(probe.prewarm_state, "response_received");
+        assert_eq!(probe.prewarm_skip, Some("recent_activity"));
+        assert!(probe.prewarm_finished_ago_ms.is_some());
+        assert_eq!(
+            reused.respond(&prompt(), |_| {}).await.unwrap().text,
+            "Synthetic answer"
+        );
+        let requests = observed.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with("head /v1/responses "));
+        assert!(!requests[0].contains("authorization:"));
+        assert!(!requests[0].contains("chatgpt-account-id:"));
+        assert_eq!(requests[1], "authorization: bearer synthetic-prewarm-token");
+        assert_eq!(
+            accepted.load(Ordering::Relaxed),
+            if close_after_head { 2 } else { 1 }
+        );
         server.abort();
     }
 }

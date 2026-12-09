@@ -11,6 +11,7 @@ import dev.gitblame.voxgolem.assistant.DomainGateway
 import dev.gitblame.voxgolem.assistant.AssistantTiming
 import dev.gitblame.voxgolem.assistant.AssistantTiming.Operation
 import dev.gitblame.voxgolem.assistant.AssistantTiming.Stage
+import dev.gitblame.voxgolem.assistant.AssistantDiagnosticJournal
 import dev.gitblame.voxgolem.assistant.AssistantDiagnosticJournal.Metadata
 import dev.gitblame.voxgolem.assistant.speech.VoiceInputContext
 import org.json.JSONArray
@@ -683,10 +684,14 @@ class AssistantEngine @JvmOverloads internal constructor(
                 ticket.presentationKey = id
                 presentationTimings[id] = ticket.timing.fork(Operation.PRESENTATION)
                 val admitted = worker.submit(id, selectedAuthPath, serializedRequest, object : AssistantRequestListener {
-                    override fun onFirstText(requestId: String, milliseconds: Long) = dispatch {
-                        if (requestId == turn.id && active === turn && turn.epoch == epoch.get() && !ticket.cancelled.get()) {
-                            turn.firstTextMs = milliseconds
-                            state = state.copy(firstTextMs = milliseconds)
+                    override fun onFirstText(requestId: String, milliseconds: Long) {
+                        if (requestId != turn.id) return
+                        // The worker serializes this observation before outcome delivery and retirement.
+                        turn.firstTextMs = milliseconds
+                        dispatch {
+                            if (active === turn && turn.epoch == epoch.get() && !ticket.cancelled.get()) {
+                                state = state.copy(firstTextMs = milliseconds)
+                            }
                         }
                     }
                     override fun onDelta(requestId: String, text: String) {
@@ -726,9 +731,15 @@ class AssistantEngine @JvmOverloads internal constructor(
                         ticket.timing.mark(Stage.OUTCOME_RECEIVED)
                         val outcome = try { JSONObject(outcomeJson) } catch (_: RuntimeException) { null }
                         val status = outcome?.optString("status", "")?.takeIf { it.isNotEmpty() } ?: "invalid"
-                        val firstTextMs = outcome?.optLong("firstTextMs", -1L)?.takeIf { it >= 0L } ?: turn.firstTextMs
-                        val completedMs = outcome?.optLong("completedMs", -1L)?.takeIf { it >= 0L }
-                        val searchMs = outcome?.optLong("searchMs", -1L)?.takeIf { it >= 0L }
+                        fun duration(key: String) = outcome?.optLong(key, -1L)?.takeIf { it >= 0L }
+                        val firstTextMs = duration("firstTextMs") ?: turn.firstTextMs
+                        val completedMs = duration("completedMs")
+                        val searchMs = duration("searchMs")
+                        val responseHeadersMs = duration("responseHeadersMs")
+                        val prewarmState = outcome?.optString("prewarmState")?.takeIf(AssistantDiagnosticJournal.PREWARM_STATES::contains)
+                        val prewarmSkip = outcome?.optString("prewarmSkip")?.takeIf(AssistantDiagnosticJournal.PREWARM_SKIPS::contains)
+                        val prewarmStartedAgoMs = duration("prewarmStartedAgoMs")
+                        val prewarmFinishedAgoMs = duration("prewarmFinishedAgoMs")
                         val searchStatus = when (val value = outcome?.optString("searchStatus")) {
                             "skipped", "unavailable", "partial", "ready" -> value
                             else -> "unknown"
@@ -737,7 +748,7 @@ class AssistantEngine @JvmOverloads internal constructor(
                         val rounds = outcome?.optLong("rounds", -1L)?.takeIf { it >= 0L }
                         val searches = outcome?.optLong("searches", -1L)?.takeIf { it >= 0L }
                         val reads = outcome?.optLong("reads", -1L)?.takeIf { it >= 0L }
-                        val retireMs = outcome?.optLong("retireMs", -1L)?.takeIf { it >= 0L }
+                        val retireMs = duration("retireMs")
                         val warm = if (outcome != null && outcome.has("warm") && !outcome.isNull("warm")) outcome.optBoolean("warm") else null
                         val diagnosticModel = turn.model.takeIf { it in AssistantModels.aliases } ?: "unknown"
                         val diagnosticStatus = when (status) {
@@ -753,12 +764,19 @@ class AssistantEngine @JvmOverloads internal constructor(
                                 searchMs = searchMs,
                                 firstTextMs = firstTextMs,
                                 completedMs = completedMs,
+                                responseHeadersMs = responseHeadersMs,
+                                prewarmState = prewarmState,
+                                prewarmSkip = prewarmSkip,
+                                prewarmStartedAgoMs = prewarmStartedAgoMs,
+                                prewarmFinishedAgoMs = prewarmFinishedAgoMs,
                             )
                         )
                         runCatching {
                             android.util.Log.i(
                                 "VoxGolemWorkflowTiming",
-                                "turn_outcome status=$diagnosticStatus model=$diagnosticModel web=$webEnabled warm=${warm ?: "unknown"} search_ms=${searchMs ?: -1} search_status=$searchStatus rounds=${rounds ?: -1} searches=${searches ?: -1} reads=${reads ?: -1} fallback=${fallbackUsed ?: false} first_text_ms=${firstTextMs ?: -1} completed_ms=${completedMs ?: -1} retire_ms=${retireMs ?: -1}"
+                                "turn_outcome status=$diagnosticStatus model=$diagnosticModel web=$webEnabled warm=${warm ?: "unknown"} search_ms=${searchMs ?: -1} search_status=$searchStatus rounds=${rounds ?: -1} searches=${searches ?: -1} reads=${reads ?: -1} fallback=${fallbackUsed ?: false} first_text_ms=${firstTextMs ?: -1} completed_ms=${completedMs ?: -1} retire_ms=${retireMs ?: -1}" +
+                                    " response_headers_ms=${responseHeadersMs ?: -1} prewarm_state=${prewarmState ?: "unknown"} prewarm_skip=${prewarmSkip ?: "unknown"}" +
+                                    " prewarm_started_ago_ms=${prewarmStartedAgoMs ?: -1} prewarm_finished_ago_ms=${prewarmFinishedAgoMs ?: -1}"
                             )
                         }
                         val isComplete = status == "complete"

@@ -2,7 +2,7 @@ use crate::{request::MAX_OUTPUT_BYTES, ErrorCode};
 use serde::Serialize;
 use voxgolem_core::durable_conversation::{validate_completed_content, Answer, DomainError};
 use voxgolem_core::sources::{merge_sources, source_bytes, SourceLink};
-use voxgolem_platform::custom_openai::{CustomOpenAiError, CustomOpenAiResponse};
+use voxgolem_platform::custom_openai::{CustomOpenAiError, CustomOpenAiResponse, PrewarmSnapshot};
 
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -18,34 +18,29 @@ pub(crate) enum Outcome {
         returned_model: Option<String>,
         #[serde(rename = "authRevision", skip_serializing_if = "Option::is_none")]
         auth_revision: Option<String>,
-        #[serde(rename = "searchMs", skip_serializing_if = "Option::is_none")]
-        search_ms: Option<u64>,
-        #[serde(rename = "searchStatus", skip_serializing_if = "Option::is_none")]
-        search_status: Option<&'static str>,
-        #[serde(rename = "fallbackUsed", skip_serializing_if = "Option::is_none")]
-        fallback_used: Option<bool>,
-        #[serde(rename = "completedMs", skip_serializing_if = "Option::is_none")]
-        completed_ms: Option<u64>,
-        #[serde(rename = "rounds", skip_serializing_if = "Option::is_none")]
-        rounds: Option<u64>,
-        #[serde(rename = "searches", skip_serializing_if = "Option::is_none")]
-        searches: Option<u64>,
-        #[serde(rename = "reads", skip_serializing_if = "Option::is_none")]
-        reads: Option<u64>,
+        #[serde(flatten)]
+        search: Option<SearchTelemetry>,
+        #[serde(flatten)]
+        prewarm: Option<PrewarmSnapshot>,
     },
     Cancelled,
     Error {
         code: ErrorCode,
+        #[serde(flatten)]
+        prewarm: Option<PrewarmSnapshot>,
         #[serde(rename = "authRevision", skip_serializing_if = "Option::is_none")]
         auth_revision: Option<String>,
     },
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct SearchTelemetry {
     pub search_ms: u64,
     pub search_status: &'static str,
     pub fallback_used: bool,
     pub completed_ms: u64,
+    pub response_headers_ms: u64,
     pub rounds: u64,
     pub searches: u64,
     pub reads: u64,
@@ -55,6 +50,7 @@ impl Outcome {
     pub fn error(code: ErrorCode) -> Self {
         Self::Error {
             code,
+            prewarm: None,
             auth_revision: None,
         }
     }
@@ -62,6 +58,14 @@ impl Outcome {
     pub fn with_tool_outcome(mut self, result: voxgolem_conversation_store::ToolOutcome) -> Self {
         if let Self::Complete { tool_outcome, .. } = &mut self {
             *tool_outcome = Some(Box::new(result));
+        }
+        self
+    }
+
+    pub fn with_prewarm(mut self, snapshot: Option<PrewarmSnapshot>) -> Self {
+        match &mut self {
+            Self::Complete { prewarm, .. } | Self::Error { prewarm, .. } => *prewarm = snapshot,
+            Self::Cancelled => {}
         }
         self
     }
@@ -77,24 +81,8 @@ impl Outcome {
     }
 
     pub fn with_search_telemetry(mut self, telemetry: SearchTelemetry) -> Self {
-        if let Self::Complete {
-            search_ms: out_search_ms,
-            search_status: out_search_status,
-            fallback_used: out_fallback_used,
-            completed_ms: out_completed_ms,
-            rounds: out_rounds,
-            searches: out_searches,
-            reads: out_reads,
-            ..
-        } = &mut self
-        {
-            *out_search_ms = Some(telemetry.search_ms);
-            *out_search_status = Some(telemetry.search_status);
-            *out_fallback_used = Some(telemetry.fallback_used);
-            *out_completed_ms = Some(telemetry.completed_ms);
-            *out_rounds = Some(telemetry.rounds);
-            *out_searches = Some(telemetry.searches);
-            *out_reads = Some(telemetry.reads);
+        if let Self::Complete { search, .. } = &mut self {
+            *search = Some(telemetry);
         }
         self
     }
@@ -162,13 +150,8 @@ impl Outcome {
                     content_type: response.content_type.as_str(),
                     returned_model: response.model,
                     auth_revision: None,
-                    search_ms: None,
-                    search_status: None,
-                    fallback_used: None,
-                    completed_ms: None,
-                    rounds: None,
-                    searches: None,
-                    reads: None,
+                    search: None,
+                    prewarm: None,
                 }
             }
             Err(error) => Self::error(error.into()),
@@ -409,6 +392,7 @@ mod tests {
                 search_status: "ready",
                 fallback_used: false,
                 completed_ms: 340,
+                response_headers_ms: 27,
                 rounds: 2,
                 searches: 1,
                 reads: 0,
@@ -419,6 +403,7 @@ mod tests {
         assert_eq!(telemetry["searchMs"], serde_json::json!(120));
         assert_eq!(telemetry["searchStatus"], serde_json::json!("ready"));
         assert_eq!(telemetry["fallbackUsed"], serde_json::json!(false));
+        assert_eq!(telemetry["responseHeadersMs"], 27);
         assert_eq!(telemetry["completedMs"], serde_json::json!(340));
         assert_eq!(telemetry["rounds"], serde_json::json!(2));
         assert_eq!(telemetry["searches"], serde_json::json!(1));

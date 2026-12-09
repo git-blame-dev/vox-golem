@@ -442,7 +442,10 @@ async fn run_with_client_events_since<T: WebExecutor>(
             return Err(RunError::Provider(CustomOpenAiError::AuthUnavailable));
         }
         auth_revision = response.auth_revision;
-        first_headers.get_or_insert(round_started + response.response.timings.headers_at);
+        let (headers_at, dispatch_to_headers) = *first_headers.get_or_insert((
+            round_started + response.response.timings.headers_at,
+            response.response.timings.dispatch_to_headers,
+        ));
         result.rounds += 1;
         if response.calls.is_empty() {
             if cancellation.is_cancelled() {
@@ -453,7 +456,8 @@ async fn run_with_client_events_since<T: WebExecutor>(
             });
             result.response = response.response;
             result.response.timings = crate::custom_openai::CustomOpenAiTimings {
-                headers_at: first_headers.unwrap_or_default(),
+                headers_at,
+                dispatch_to_headers,
                 first_text_at: first_delivered_text,
                 completed_at: started.elapsed(),
             };

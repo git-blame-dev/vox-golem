@@ -202,7 +202,8 @@ class AssistantEngineTest {
             callback.onReady()
             JSONObject().put("status", "complete").put("text", "Synthetic answer")
                 .put("contentType", "output_text").put("returnedModel", privateModel)
-                .put("searchStatus", privateSearch).toString()
+                .put("searchStatus", privateSearch).put("prewarmSkip", privateSearch)
+                .put("prewarmState", "response_received").put("responseHeadersMs", 12).toString()
         }
         org.robolectric.shadows.ShadowLog.clear()
         prepare(); settle()
@@ -211,11 +212,28 @@ class AssistantEngineTest {
         assertFalse(message.contains(privateSearch))
         assertTrue(message.contains("status=complete model=custom-sol-high"))
         assertTrue(message.contains("search_status=unknown"))
+        assertTrue(message.contains("response_headers_ms=12 prewarm_state=response_received prewarm_skip=unknown"))
         assertTrue(message.contains("retire_ms=-1"))
         assertEquals("custom-sol-high", state.model)
         assertNull(state.error)
         assertFalse(state.busy)
         assertTrue(store.snapshot().toString().contains("synthetic_private\\nmodel_payload"))
+    }
+
+    @Test fun outcomeKeepsProviderFirstTextTimingWhilePresentationIsQueued() {
+        provider.body = { callback ->
+            callback.onReady()
+            callback.onFirstText(23)
+            """{"status":"complete","text":"Synthetic answer","contentType":"output_text","responseHeadersMs":12}"""
+        }
+        org.robolectric.shadows.ShadowLog.clear()
+        prepare()
+        providerQueue.drain()
+        val message = org.robolectric.shadows.ShadowLog.getLogsForTag("VoxGolemWorkflowTiming").single().msg
+        assertTrue(message.contains("first_text_ms=23 "))
+        assertTrue(message.contains("response_headers_ms=12 "))
+        io.drain()
+        assertEquals(23L, state.firstTextMs)
     }
 
     @Test fun outcomeDiagnosticsRejectUnknownStatusAndKeepKnownSearchCategory() {

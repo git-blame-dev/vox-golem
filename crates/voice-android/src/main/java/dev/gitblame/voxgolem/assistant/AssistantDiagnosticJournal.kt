@@ -40,7 +40,14 @@ class AssistantDiagnosticJournal(
         val searchMs: Long? = null,
         val firstTextMs: Long? = null,
         val completedMs: Long? = null,
+        val responseHeadersMs: Long? = null,
+        val prewarmState: String? = null,
+        val prewarmSkip: String? = null,
+        val prewarmStartedAgoMs: Long? = null,
+        val prewarmFinishedAgoMs: Long? = null,
+        val workerPrewarmAtSubmit: WorkerPrewarm? = null,
     )
+    enum class WorkerPrewarm { UNOBSERVED, QUEUED, RESOLVING, HANDED_OFF, INVALIDATED, FAILED }
     data class Metric(val count: Long, val totalNs: Long, val maxNs: Long)
     enum class StorageCall { PROJECTION, CONTEXT, COMPLETE, SELECT, SAVE_DRAFT, ALLOCATE_ID, LOCAL_STATE, DRAFT,
         CREATE_CONVERSATION, READ, SNAPSHOT, REPLICA, CONVERSATIONS, HEADS, COMMIT, PROJECTION_STILL_CURRENT,
@@ -87,7 +94,7 @@ class AssistantDiagnosticJournal(
     fun offerMetadata(operation: AssistantTiming.Operation, run: Int, parentRun: Int?, observedNanos: Long,
         metadata: Metadata) {
         // Constant-time admission bounds memory too; detailed token validation remains on the worker.
-        if (listOf(metadata.engine, metadata.voice, metadata.language, metadata.requestedLanguage, metadata.model, metadata.entry, metadata.route)
+        if (listOf(metadata.engine, metadata.voice, metadata.language, metadata.requestedLanguage, metadata.model, metadata.entry, metadata.route, metadata.prewarmState, metadata.prewarmSkip)
                 .any { it != null && it.length > 256 }) {
             dropped.incrementAndGet()
             return
@@ -257,6 +264,12 @@ class AssistantDiagnosticJournal(
             value("search_ms", it.searchMs?.takeIf { n -> n >= 0L })
             value("first_text_ms", it.firstTextMs?.takeIf { n -> n >= 0L })
             value("completed_ms", it.completedMs?.takeIf { n -> n >= 0L })
+            value("response_headers_ms", it.responseHeadersMs?.takeIf { n -> n >= 0 })
+            value("prewarm_state", it.prewarmState?.takeIf(PREWARM_STATES::contains))
+            value("prewarm_skip", it.prewarmSkip?.takeIf(PREWARM_SKIPS::contains))
+            value("prewarm_started_ago_ms", it.prewarmStartedAgoMs?.takeIf { n -> n >= 0 })
+            value("prewarm_finished_ago_ms", it.prewarmFinishedAgoMs?.takeIf { n -> n >= 0 })
+            value("worker_prewarm_at_submit", it.workerPrewarmAtSubmit?.name?.lowercase(Locale.ROOT))
             value("bytes", it.bytes?.takeIf { n -> n in 0..1_073_741_824L })
             value("count", it.count?.takeIf { n -> n in 0..1_000_000 })
             // Android SpeechRecognizer errors 1..15; TextToSpeech errors -1..-9, success 0.
@@ -274,6 +287,8 @@ class AssistantDiagnosticJournal(
     }
 
     companion object {
+        val PREWARM_STATES = setOf("unobserved", "in_flight", "response_received", "timed_out", "failed", "cancelled")
+        val PREWARM_SKIPS = setOf("in_flight", "recent_activity")
         val STORAGE_PHASES = setOf("sqlite_begin", "sqlite_read", "sqlite_write", "sqlite_commit", "sqlite_prepare",
             "record_encode", "record_decode", "reducer", "projection", "refresh_reload", "quota_check", "final_notify",
             "store_lock_wait", "store_total", "kotlin_request_encode", "kotlin_response_decode", "jni_execute", "native_open",

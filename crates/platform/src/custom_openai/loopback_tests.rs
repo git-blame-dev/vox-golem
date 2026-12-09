@@ -17,13 +17,25 @@ async fn cancelled_prewarm_does_not_claim_transport_activity() {
         ..Default::default()
     })
     .unwrap();
+    {
+        let _held = client.activity.lock().unwrap();
+        assert!(client.prewarm_snapshot().is_none());
+    }
     let mut warm = Box::pin(client.prewarm());
     let socket = tokio::select! {
         result = &mut warm => panic!("unexpected completion: {result:?}"),
         accepted = listener.accept() => accepted.unwrap().0,
     };
+    let pending = client.prewarm_snapshot().unwrap();
+    assert_eq!(pending.prewarm_state, "in_flight");
+    assert!(pending.prewarm_started_ago_ms.is_some());
+    assert!(pending.prewarm_finished_ago_ms.is_none());
     drop(warm);
     drop(socket);
+    let cancelled = client.prewarm_snapshot().unwrap();
+    assert_eq!(cancelled.prewarm_state, "cancelled");
+    assert!(cancelled.prewarm_finished_ago_ms <= cancelled.prewarm_started_ago_ms);
+    assert!(cancelled.prewarm_finished_ago_ms.is_some());
     let activity = client.activity.lock().unwrap();
     assert!(activity.recent.is_none());
     assert!(activity.active_attempt.is_none());
@@ -98,17 +110,26 @@ async fn prewarm_deduplicates_and_failure_preserves_foreground_activity_and_fres
     assert!(!headers.contains("authorization:"));
     assert!(!headers.contains("chatgpt-account-id:"));
     assert_eq!(client.prewarm().await, Ok(()));
+    assert_eq!(
+        client.prewarm_snapshot().unwrap().prewarm_skip,
+        Some("in_flight")
+    );
     client.record_transport_active();
     let recorded = client.activity.lock().unwrap().recent;
     socket.write_all(b"invalid HTTP\r\n\r\n").await.unwrap();
     drop(socket);
     assert_eq!(first.await, Err(CustomOpenAiError::Transport));
+    assert_eq!(client.prewarm_snapshot().unwrap().prewarm_state, "failed");
     assert_eq!(client.activity.lock().unwrap().recent, recorded);
     assert!(client.activity.lock().unwrap().active_attempt.is_none());
     std::fs::write(&auth.0, b"{}").unwrap();
     assert_eq!(
         client.prewarm().await,
         Err(CustomOpenAiError::AuthUnavailable)
+    );
+    assert_eq!(
+        client.prewarm_snapshot().unwrap().prewarm_skip,
+        Some("recent_activity")
     );
     assert!(listener.accept().now_or_never().is_none());
 }

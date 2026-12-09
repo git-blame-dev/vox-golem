@@ -1,6 +1,7 @@
 package dev.gitblame.voxgolem.assistant.runtime
 
 import android.content.pm.ApplicationInfo
+import dev.gitblame.voxgolem.assistant.AssistantDiagnosticJournal
 import dev.gitblame.voxgolem.assistant.AssistantTiming
 import dev.gitblame.voxgolem.assistant.AssistantTiming.Kind
 import dev.gitblame.voxgolem.assistant.AssistantTiming.Operation
@@ -49,6 +50,35 @@ class AssistantRequestWorkerDispatchTest {
         val context = RuntimeEnvironment.getApplication()
         context.applicationInfo.flags = context.applicationInfo.flags or ApplicationInfo.FLAG_DEBUGGABLE
         return AssistantTiming.begin(context, Operation.GENERATION, clock, AssistantTiming.Sink { events += it })
+    }
+
+    @Test fun queuedPrewarmOvertakenBySubmitIsRecordedWithoutCallingProviderWarmup() {
+        val queue = ArrayDeque<Runnable>()
+        val samples = mutableListOf<AssistantDiagnosticJournal.WorkerPrewarm?>()
+        val context = RuntimeEnvironment.getApplication()
+        context.applicationInfo.flags = context.applicationInfo.flags or ApplicationInfo.FLAG_DEBUGGABLE
+        val timing = AssistantTiming.begin(context, Operation.GENERATION, { 0L }, object : AssistantTiming.MetadataSink {
+            override fun emit(event: AssistantTiming.Event) = Unit
+            override fun emitMetadata(operation: Operation, run: Int, parentRun: Int?, observedNanos: Long,
+                metadata: AssistantDiagnosticJournal.Metadata) { samples += metadata.workerPrewarmAtSubmit }
+        })
+        val worker = AssistantRequestWorker(Executor { queue.addLast(it) }, object : ProviderNativeCalls {
+            override fun prewarm(model: String, authPath: String, webEnabled: Boolean) = fail("Stale prewarm")
+            override fun respond(requestId: String, authPath: String, requestJson: String, callback: ProviderDeltaCallback) = "{}"
+            override fun cancel(requestId: String) {}
+        })
+        val listener = object : AssistantRequestListener {
+            override fun onDelta(requestId: String, text: String) {}
+            override fun onOutcome(requestId: String, outcomeJson: String) {}
+        }
+        worker.prewarm("custom-sol-medium", false)
+        assertTrue(worker.submit("synthetic-first", "", "{}", listener, timing))
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+        assertTrue(worker.submit("synthetic-next", "", "{}", listener, timing))
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+        assertEquals(listOf(AssistantDiagnosticJournal.WorkerPrewarm.QUEUED,
+            AssistantDiagnosticJournal.WorkerPrewarm.INVALIDATED), samples)
+        worker.close()
     }
 
     @Test fun dispatchIsCoalescedBeforeFirstTextUsingAndroidObservationNotProviderDuration() {

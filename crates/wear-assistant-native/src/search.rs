@@ -192,6 +192,7 @@ async fn respond_using_tools<W: voxgolem_platform::search::WebExecutor>(
     let mut bytes = 0;
     let mut callback_failure = None;
     let first_text = FirstTextTiming::default();
+    let mut prewarm = None;
     let context = RunContext {
         conversation_id: &request.prompt.session_id,
         instructions: &request.instructions,
@@ -204,6 +205,9 @@ async fn respond_using_tools<W: voxgolem_platform::search::WebExecutor>(
                 Ok(())
             }
             RunEvent::Model(ModelEvent::RequestDispatched(instant)) => {
+                if first_text.dispatched.get().is_none() {
+                    prewarm = client.prewarm_snapshot();
+                }
                 first_text.dispatched(instant, || cancellation.is_cancelled(), callback)
             }
             RunEvent::Model(ModelEvent::TextDelta { text, .. }) => deliver_timed_delta(
@@ -321,6 +325,12 @@ async fn respond_using_tools<W: voxgolem_platform::search::WebExecutor>(
                         title: source.title,
                     })
                     .collect();
+                let response_headers_ms = result
+                    .response
+                    .timings
+                    .dispatch_to_headers
+                    .as_millis()
+                    .min(u64::MAX as u128) as u64;
                 let outcome =
                     Outcome::from_search_response(result.response, sources, &request.prompt.prompt);
                 // Some search output is withheld until the final outcome, not streamed.
@@ -342,6 +352,7 @@ async fn respond_using_tools<W: voxgolem_platform::search::WebExecutor>(
                     search_status,
                     fallback_used,
                     completed_ms,
+                    response_headers_ms,
                     rounds: result.rounds as u64,
                     searches: result.searches as u64,
                     reads: result.reads as u64,
@@ -354,5 +365,7 @@ async fn respond_using_tools<W: voxgolem_platform::search::WebExecutor>(
             Err(_) => Outcome::error(ErrorCode::InvalidResponse),
         }
     };
-    outcome.with_auth_revision(revision.get().map(auth_revision_string))
+    outcome
+        .with_prewarm(prewarm)
+        .with_auth_revision(revision.get().map(auth_revision_string))
 }

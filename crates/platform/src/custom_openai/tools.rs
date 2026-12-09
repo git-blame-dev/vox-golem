@@ -392,7 +392,8 @@ impl CustomOpenAiClient {
         }
         tokio::time::timeout_at(deadline, async {
             let builder = builder.body(request);
-            on_event(ModelEvent::RequestDispatched(Instant::now()))
+            let dispatched = Instant::now();
+            on_event(ModelEvent::RequestDispatched(dispatched))
                 .map_err(|_| RoundError::CallbackFailed)?;
             preparation_check()?;
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -406,7 +407,7 @@ impl CustomOpenAiClient {
                 .send()
                 .await
                 .map_err(map_transport_error)?;
-            let headers_at = started.elapsed();
+            let headers = Instant::now();
             self.record_transport_active();
             if !response.status().is_success() {
                 return Err(map_http_status(response.status()).into());
@@ -472,7 +473,8 @@ impl CustomOpenAiClient {
                             .map_err(|_| RoundError::CallbackFailed)?;
                         }
                         round.response.timings = CustomOpenAiTimings {
-                            headers_at,
+                            headers_at: headers.duration_since(started),
+                            dispatch_to_headers: headers.duration_since(dispatched),
                             first_text_at,
                             completed_at: started.elapsed(),
                         };

@@ -1415,6 +1415,10 @@ mod tests {
         assert_eq!(value["status"], "complete");
         assert_eq!(value["contentType"], "refusal");
         assert_eq!(value["text"], "Synthetic refusal");
+        assert_eq!(value["prewarmState"], "unobserved");
+        assert!(value.get("prewarmStartedAgoMs").is_none());
+        assert!(value.get("prewarmFinishedAgoMs").is_none());
+        assert!(value["responseHeadersMs"].is_u64());
         assert!(value.get("speechText").is_none());
         assert!(value["authRevision"].is_string());
         let sent = server.join().unwrap();
@@ -1819,6 +1823,11 @@ mod tests {
             server.join().unwrap();
             assert!(matches!(outcome, Outcome::Complete { .. }));
             assert_eq!(events, ["dispatch", "space", "first", "text"]);
+            if search_route {
+                let json: serde_json::Value = serde_json::from_str(&outcome.json()).unwrap();
+                let headers = json["responseHeadersMs"].as_u64().unwrap();
+                assert!(headers >= 25 && headers <= first.unwrap());
+            }
             assert!(
                 first.unwrap() >= 75,
                 "all three server delays belong to dispatch latency"

@@ -80,6 +80,21 @@ class AssistantDiagnosticJournalTest {
         listOf("private", "sdkError", "bytes", "count", "bad language").forEach { assertFalse(output.contains(it)) }
     }
 
+    @Test fun transportEvidenceIsOptionalAndBounded() {
+        val worker = Worker(); val dir = temporary.newFolder()
+        val journal = AssistantDiagnosticJournal({ dir }, worker, { 1000L })
+        val sample = AssistantDiagnosticJournal.Metadata(responseHeadersMs = 20L, prewarmState = "in_flight",
+            prewarmStartedAgoMs = 3L, workerPrewarmAtSubmit = AssistantDiagnosticJournal.WorkerPrewarm.HANDED_OFF)
+        journal.offerMetadata(AssistantTiming.Operation.GENERATION, 1, null, 10, sample)
+        journal.offerMetadata(AssistantTiming.Operation.GENERATION, 2, null, 20,
+            sample.copy(prewarmState = "private text", prewarmSkip = "private text", prewarmFinishedAgoMs = -1L))
+        worker.drain()
+        val output = text(dir)
+        listOf("\"response_headers_ms\":20", "\"prewarm_state\":\"in_flight\"", "\"prewarm_started_ago_ms\":3",
+            "\"worker_prewarm_at_submit\":\"handed_off\"").forEach { assertTrue(output.contains(it)) }
+        listOf("private", "prewarm_skip", "prewarm_finished_ago_ms").forEach { assertFalse(output.contains(it)) }
+    }
+
     @Test fun oversizedMetadataCannotFillTheQueueWithUnboundedStrings() {
         val worker = Worker(); val dir = temporary.newFolder()
         val journal = AssistantDiagnosticJournal({ dir }, worker, { 1000L }, capacity = 1)

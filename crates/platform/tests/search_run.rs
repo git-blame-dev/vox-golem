@@ -1988,6 +1988,10 @@ async fn shared_web_ownership_releases_between_selected_model_rounds_and_keeps_t
         |event| {
             if matches!(event, RunEvent::Model(ModelEvent::RequestDispatched(_))) {
                 dispatches += 1;
+                if dispatches == 1 {
+                    // Delay just this dispatch before polling the HTTP send.
+                    std::thread::sleep(Duration::from_millis(15));
+                }
                 assert!(
                     service.try_lock().is_ok(),
                     "model waits must not own shared web"
@@ -1998,6 +2002,7 @@ async fn shared_web_ownership_releases_between_selected_model_rounds_and_keeps_t
     )
     .await
     .unwrap();
+    assert!(result.response.timings.dispatch_to_headers >= Duration::from_millis(15));
     assert_eq!((result.rounds, result.searches, result.reads), (3, 1, 1));
     assert_eq!(dispatches, 3);
     assert!(result.source_read_observed);

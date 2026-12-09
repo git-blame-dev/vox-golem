@@ -1,6 +1,8 @@
 package dev.gitblame.voxgolem.assistant.runtime
 
 import java.util.concurrent.Executor
+import dev.gitblame.voxgolem.assistant.AssistantDiagnosticJournal.Metadata
+import dev.gitblame.voxgolem.assistant.AssistantDiagnosticJournal.WorkerPrewarm
 import dev.gitblame.voxgolem.assistant.AssistantTiming
 import dev.gitblame.voxgolem.assistant.AssistantTiming.Operation
 import dev.gitblame.voxgolem.assistant.AssistantTiming.Stage
@@ -22,7 +24,7 @@ class AssistantRequestWorker(
     private val openFolder: ((() -> Boolean) -> AssistantTextFolder?)? = null,
 ) : AutoCloseable {
     companion object { internal const val MAX_CALLBACK_BYTES = 256 * 1024 }
-    private class Request(val id: String) {
+    private class Request(val id: String, val prewarmAtSubmit: WorkerPrewarm) {
         var cancelled = false
         var cancellationRegistered = false
         var deliveredBytes = 0L
@@ -37,6 +39,7 @@ class AssistantRequestWorker(
     private var active: Request? = null
     private var closed = false
     private var prewarmSequence = 0L
+    private var workerPrewarm = WorkerPrewarm.UNOBSERVED
 
     /** Rust checks requestId against the request projection; IDs must not be reused. */
     fun submit(
@@ -49,7 +52,11 @@ class AssistantRequestWorker(
         val request = synchronized(lock) {
             if (closed || active != null) return false
             ++prewarmSequence
-            Request(requestId).also { active = it }
+            Request(requestId, workerPrewarm).also {
+                active = it
+                if (workerPrewarm == WorkerPrewarm.QUEUED || workerPrewarm == WorkerPrewarm.RESOLVING)
+                    workerPrewarm = WorkerPrewarm.INVALIDATED
+            }
         }
         try {
             executor.execute {
@@ -57,6 +64,7 @@ class AssistantRequestWorker(
                     val admitted = synchronized(lock) { active === request && !request.cancelled }
                     if (!admitted) return@execute
                     timing?.mark(Stage.WORKER_STARTED)
+                    if (timing?.enabled == true) timing.metadata(Metadata(workerPrewarmAtSubmit = request.prewarmAtSubmit))
                     val fileAccess = lazy { openFolder?.invoke {
                         synchronized(lock) { active === request && !request.cancelled && !request.returned }
                     } }
@@ -156,22 +164,35 @@ class AssistantRequestWorker(
     fun prewarm(model: String, webEnabled: Boolean, authPath: () -> String = { "" }) {
         val sequence = synchronized(lock) {
             if (closed || active != null) return
+            workerPrewarm = WorkerPrewarm.QUEUED
             ++prewarmSequence
         }
         try {
             executor.execute {
-                val stillCurrent = synchronized(lock) { !closed && active == null && prewarmSequence == sequence }
-                if (!stillCurrent) return@execute
+                synchronized(lock) {
+                    if (closed || active != null || prewarmSequence != sequence) return@execute
+                    workerPrewarm = WorkerPrewarm.RESOLVING
+                }
                 try {
                     val path = authPath()
-                    if (synchronized(lock) { closed || active != null || prewarmSequence != sequence }) return@execute
+                    synchronized(lock) {
+                        if (closed || active != null || prewarmSequence != sequence) return@execute
+                        workerPrewarm = WorkerPrewarm.HANDED_OFF
+                    }
                     native.prewarm(model, path, webEnabled)
-                } catch (_: RuntimeException) {}
+                } catch (_: RuntimeException) { markPrewarmFailed(sequence) }
             }
-        } catch (_: RuntimeException) {}
+        } catch (_: RuntimeException) { markPrewarmFailed(sequence) }
     }
 
-    fun invalidatePrewarm(): Unit = synchronized(lock) { ++prewarmSequence; Unit }
+    private fun markPrewarmFailed(sequence: Long) = synchronized(lock) {
+        if (sequence == prewarmSequence) workerPrewarm = WorkerPrewarm.FAILED
+    }
+
+    fun invalidatePrewarm() = synchronized(lock) {
+        ++prewarmSequence
+        workerPrewarm = WorkerPrewarm.INVALIDATED
+    }
 
     fun cancel(): Unit = synchronized(lock) {
         active?.let { request ->
