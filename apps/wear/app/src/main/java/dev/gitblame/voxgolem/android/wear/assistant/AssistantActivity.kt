@@ -6,10 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -88,10 +84,6 @@ open class AssistantActivity : ComponentActivity() {
     private var linkStatusPending = false
     private var linkEpoch = 0L
     private val handler = Handler(Looper.getMainLooper())
-    private val screenAwake by lazy { AssistantScreenAwake(handler) { enabled ->
-        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    } }
     private val queued = AtomicBoolean(false)
     private val latest = AtomicReference(AssistantState())
     @Volatile private var visible = false
@@ -257,11 +249,6 @@ open class AssistantActivity : ComponentActivity() {
         promptTransition.set(null)
         subscription = client.subscribe { projection ->
             if (visible && observerEpoch == token) {
-                val awakeToken = screenAwake.token
-                val occurredAt = SystemClock.uptimeMillis()
-                handler.post {
-                    if (visible && observerEpoch == token) screenAwake.chatProgress(projection, awakeToken, occurredAt)
-                }
                 latest.set(projection)
                 // Request ownership survives coalesced streaming redraws.
                 val transition = AssistantPromptTransition(projection)
@@ -275,11 +262,8 @@ open class AssistantActivity : ComponentActivity() {
             }
         }
         voiceSubscription = voice.subscribe { projection ->
-            val awakeToken = screenAwake.token
-            val occurredAt = SystemClock.uptimeMillis()
             val deliver = Runnable {
                 if (visible && observerEpoch == token) {
-                    screenAwake.voiceProgress(projection, awakeToken, occurredAt)
                     voiceState = projection
                     projectPrompts()
                     if (pendingVoiceLaunch == null && startupVoiceSettled(projection)) flushDeferredStartupSync()
@@ -293,7 +277,6 @@ open class AssistantActivity : ComponentActivity() {
         super.onResume()
         if (startupTiming?.isFinished == true) beginStartup(Stage.RESUMED) else startupTiming?.mark(Stage.RESUMED)
         resumed = true
-        screenAwake.resume(client.snapshot(), voice.snapshot())
         client.resume()
         voice.foreground(true)
         if (voiceSettingsReady) voice.tts(voicePreferences.readRepliesAloud)
@@ -349,7 +332,6 @@ open class AssistantActivity : ComponentActivity() {
         pendingVoiceLaunch = null
         startupSyncDeferred = false
         handler.removeCallbacks(deferredStartupSync)
-        screenAwake.suspend()
         permissionAction = null
         history.suspendReads()
         linkEpoch++
@@ -365,7 +347,6 @@ open class AssistantActivity : ComponentActivity() {
         startupSyncDeferred = false
         handler.removeCallbacks(deferredStartupSync)
         permissionAction = null
-        screenAwake.suspend()
         visible = false
         history.suspendReads()
         observerEpoch++
@@ -648,26 +629,11 @@ open class AssistantActivity : ComponentActivity() {
             }
         }
     }
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (visible && resumed && !isFinishing && !isDestroyed && event.actionMasked in setOf(
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP,
-                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP)) screenAwake.interaction()
-        return super.dispatchTouchEvent(event)
-    }
-
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (visible && resumed && !isFinishing && !isDestroyed && event.actionMasked == MotionEvent.ACTION_SCROLL &&
-            event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER) && event.getAxisValue(MotionEvent.AXIS_SCROLL) != 0f)
-            screenAwake.interaction()
-        return super.dispatchGenericMotionEvent(event)
-    }
-
     override fun onDestroy() {
         dictationDownload?.close()
         dictationDownload = null
         voiceSettingsClosed = true
         voiceFlowTiming?.finish(Stage.CANCELLED)
-        screenAwake.suspend()
         startupSyncDeferred = false
         handler.removeCallbacks(deferredStartupSync)
         retireSpeechSelection(); voice.close(); handler.removeCallbacks(updateUi); handler.removeCallbacks(updateLink)

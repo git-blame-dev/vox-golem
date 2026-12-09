@@ -244,17 +244,7 @@ ownership checks remain. Phone Ask/Talk now use the same externally invocable,
 one-tap entry policy; pinning a phone home-screen shortcut still requires launcher
 confirmation.
 
-While the Assistant is resumed, its native window requests **keep screen on for up to
-two minutes of inactivity**. Real touch or rotary input resets the window; changed
-dictation text/phases, generation progress and reply/loop transitions reset the
-window. Equal snapshots, link polling, sync/history changes and capability
-metadata do not. Idle expiry releases the window flag without finishing the activity,
-leaving normal Wear OS timeout/ambient behavior in control. A fresh touch/rotary
-interaction, newly observed meaningful progress or resume starts a new window;
-progress queued before expiry or foreground loss cannot revive it. Pause, stop and
-destroy release immediately. This uses no permanent wake lock or global device setting
-and does not guarantee overriding vendor
-wrist-down, palm-cover or power gestures; those behaviors require watch acceptance.
+Vox Chat follows the watch’s system display timeout and ambient settings, including while a reply streams.
 
 Note recording, Assistant dictation and Assistant playback share process-local audio
 admission. Assistant does not preempt Note; busy resources are an explicit error.
