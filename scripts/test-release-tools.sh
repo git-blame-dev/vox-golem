@@ -871,6 +871,56 @@ selected_version="$(
     "$root/scripts/select-release-version.sh" example/repository new-source 2026.9.17
 )"
 test "$selected_version" = '2026.9.17-5'
+mobile_history="$selector_history"$'\n''{"draft":true,"prerelease":false,"tag_name":"mobile-v2026.9.17-2","target_commitish":"mobile-draft"}'
+selected_version="$(
+  PATH="$temp_dir/release-api-bin:$PATH" RELEASE_TAG_PREFIX=mobile-v FAKE_GH_RELEASES="$mobile_history" \
+    "$root/scripts/select-release-version.sh" example/repository new-source 2026.9.17
+)"
+test "$selected_version" = '2026.9.17-3'
+android_code() { bash "$root/scripts/android-version-code.sh" "$1"; }
+test "$(android_code 0.1.3)" = 1003
+test "$(android_code 2026.9.17-1)" -gt 1003
+test "$(android_code 2026.9.17-2)" -eq "$(( $(android_code 2026.9.17-1) + 1 ))"
+test "$(android_code 2026.9.18-1)" -gt "$(android_code 2026.9.17-999)"
+if android_code 2026.2.29-1 || android_code 2026.9.17-1000; then exit 1; fi
+(
+  mkdir -p "$temp_dir/mobile-publisher"
+  cd "$temp_dir/mobile-publisher"
+  mkdir -p scripts apps/android-tauri/src-tauri bin sdk/build-tools/36.0.0 runner
+  cp "$root"/scripts/{publish-android-release,android-version-code,select-release-version}.sh scripts/
+  git init -q
+  GIT_COMMITTER_DATE=2026-09-18T00:01:00Z \
+    git -c user.name=Fixture -c user.email=fixture@example.test commit -q --allow-empty -m fixture
+  export GITHUB_SHA="$(git rev-parse HEAD)"
+  export GITHUB_REPOSITORY=example/repository GITHUB_RUN_ID=1
+  export PATH="$PWD/bin:$PATH" RUNNER_TEMP="$PWD/runner" ANDROID_HOME="$PWD/sdk" GITHUB_OUTPUT="$PWD/eligible"
+  cat > bin/gh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+  'api --paginate repos/example/repository/releases?per_page=100 --jq .[]')
+    printf '%s\n' '{"draft":false,"prerelease":false,"tag_name":"mobile-v0.1.3","target_commitish":"published"}' ;;
+  'api --paginate repos/example/repository/releases?per_page=100 --jq '*)
+    printf '%s\n' mobile-v0.1.3 ;;
+  'api repos/example/repository/commits/main --jq .sha')
+    printf '%s\n' "$GITHUB_SHA" ;;
+  'run download 1 --repo example/repository --name vox-golem-android-optimized-ci-arm64-debug-key --dir '*)
+    mkdir -p "$9"
+    (cd "$9" && printf '%s\n' fixture > mapping.txt && sha256sum mapping.txt > SHA256SUMS) ;;
+  *) exit 1 ;;
+esac
+EOF
+  touch sdk/build-tools/36.0.0/apksigner
+  chmod +x bin/gh sdk/build-tools/36.0.0/apksigner
+  config=apps/android-tauri/src-tauri/tauri.conf.json
+  printf '%s\n' '{"version":"0.1.3"}' > "$config"
+  bash scripts/publish-android-release.sh prepare
+  test ! -e "$GITHUB_OUTPUT"
+  test ! -e "$RUNNER_TEMP/voxgolem-mobile-release"
+  printf '%s\n' '{"version":"2026.9.17-1"}' > "$config"
+  bash scripts/publish-android-release.sh prepare
+  grep -Fx 'eligible=true' "$GITHUB_OUTPUT"
+)
 selected_version="$(
   PATH="$temp_dir/release-api-bin:$PATH" \
     FAKE_GH_RELEASES="$selector_history"$'\n''{"draft":true,"prerelease":false,"tag_name":"v2026.9.16-2","target_commitish":"retry-source"}' \

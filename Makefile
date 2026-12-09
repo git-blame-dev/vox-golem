@@ -220,13 +220,18 @@ android-init: check-android-tools
 	$(MAKE) --no-print-directory icons
 	python3 scripts/prepare-android-capture.py
 
+android_bundle = version="$$(python3 -c 'import json; print(json.load(open("apps/android-tauri/src-tauri/tauri.conf.json"))["version"])')" && \
+	code="$$(bash scripts/android-version-code.sh "$$version")" && \
+	config="$$(printf '{"bundle":{"android":{"versionCode":%s}}}' "$$code")" && \
+	cd apps/android-tauri/src-tauri && cargo tauri android build $(1) --target aarch64 --apk --ci --config "$$config" -- --locked
+
 android-build: check-android-tools
 	python3 scripts/prepare-android-capture.py
-	cd apps/android-tauri/src-tauri && cargo tauri android build --debug --target aarch64 --apk --ci -- --locked
+	$(call android_bundle,--debug)
 
 android-release: check-android-tools
 	python3 scripts/prepare-android-capture.py
-	cd apps/android-tauri/src-tauri && cargo tauri android build --target aarch64 --apk --ci -- --locked
+	$(call android_bundle)
 
 android-capture-test: check-android-tools
 	python3 scripts/prepare-android-capture.py

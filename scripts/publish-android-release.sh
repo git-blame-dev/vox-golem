@@ -6,11 +6,8 @@ work="${RUNNER_TEMP:?}/voxgolem-mobile-release"
 
 repo="${GITHUB_REPOSITORY:?}"
 source="${GITHUB_SHA:?}"
-version_pattern='(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})'
 version="$(jq -er '.version | strings' apps/android-tauri/src-tauri/tauri.conf.json)"
-[[ "$version" =~ ^$version_pattern$ ]]
-version_code=$((BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3]))
-(( version_code > 0 && version_code <= 2100000000 ))
+version_code="$(bash scripts/android-version-code.sh "$version")"
 tag="mobile-v$version"
 test "$(git rev-parse HEAD)" = "$source"
 apk="vox-golem-android-$version-arm64-v8a.apk"
@@ -20,7 +17,7 @@ tools="${ANDROID_HOME:?}/build-tools/36.0.0"
 
 if [ "$phase" = prepare ]; then
   published="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
-  latest="$(sed -nE "s/^mobile-v($version_pattern)$/\1/p" <<< "$published" | sort -V | tail -n 1)"
+  latest="$(sed -nE 's/^mobile-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?)$/\1/p' <<< "$published" | sort -V | tail -n 1)"
   if [ -n "$latest" ] && [ "$(printf '%s\n' "$version" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
     printf 'Android %s does not advance the published version %s.\n' "$version" "$latest"
     exit 0
@@ -28,6 +25,25 @@ if [ "$phase" = prepare ]; then
   if [ "$(gh api "repos/$repo/commits/main" --jq .sha)" != "$source" ]; then
     printf '%s\n' 'Skipping Android publication because main has advanced.'
     exit 0
+  fi
+  if [[ "$version" != *-* ]]; then
+    printf 'New Android releases require a calendar version (YYYY.M.D-N).\n' >&2
+    exit 1
+  fi
+  release_date="${version%-*}"
+  today="$(date -u '+%Y.%-m.%-d')"
+  if [ "$version_code" -gt "$(bash scripts/android-version-code.sh "$today-999")" ]; then
+    printf 'Android release date %s is in the future.\n' "$release_date" >&2
+    exit 1
+  fi
+  expected_version="$(RELEASE_TAG_PREFIX=mobile-v bash scripts/select-release-version.sh "$repo" "$source" "$release_date")"
+  if [ "$version" != "$expected_version" ]; then
+    printf 'Android release version %s does not match the allocated calendar version %s.\n' "$version" "$expected_version" >&2
+    exit 1
+  fi
+  if [ -n "$latest" ]; then
+    previous_code="$(bash scripts/android-version-code.sh "$latest")"
+    test "$version_code" -gt "$previous_code"
   fi
 
   mkdir "$work" "$work/release" "$work/existing" "$work/draft"
