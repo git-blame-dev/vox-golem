@@ -2,6 +2,8 @@ import asyncio
 import importlib.util
 import json
 import io
+import shutil
+import subprocess
 from pathlib import Path
 import sys
 import types
@@ -47,6 +49,46 @@ class SmokeTests(unittest.IsolatedAsyncioTestCase):
     async def run_ui(self, socket):
         return await smoke.exercise_ui(smoke.CDP(socket, .1), 'synthetic-model',
                                        'Synthetic question', turn_timeout=.02, poll_interval=.001)
+
+    @unittest.skipUnless(shutil.which('node') or shutil.which('bun'), 'JavaScript runtime required')
+    async def test_cold_send_rechecks_draft_and_session_after_async_confirmation(self):
+        socket = FakeSocket([terminal()])
+        await smoke.exercise_ui(smoke.CDP(socket, .1), 'synthetic-model', 'Synthetic question',
+                                turn_timeout=.1, poll_interval=.001, cold_launch=True)
+        insert = next(code for code in socket.expressions if 'insertedColdDraft' in code)
+        click = next(code for code in socket.expressions if 'button.click()' in code)
+        script = """
+        let clicks = 0;
+        const owner = {session:'synthetic-session',baseline:'[]'};
+        const button = {click:()=>clicks++};
+        class Editor {
+          set value(text) { this.text = text }
+          get value() { return this.text || '' }
+          closest() { return {querySelector:()=>button} }
+          dispatchEvent() {}
+        }
+        global.HTMLTextAreaElement = Editor;
+        const editor = new Editor();
+        const select = {value:'synthetic-model',selectedOptions:[{disabled:false}]};
+        select.options = [{value:select.value,disabled:false}];
+        const snapshot = {session_id:'other',active_request:null,runtime_phase:'sleeping',transcript:[]};
+        global.document = {getElementById:id=>id==='promptComposer'?editor:select,querySelector:()=>null};
+        global.window = {__voxSmoke:{prompt:'Synthetic question',coldOwner:owner,model:select.value},
+          __voxBenchmarkOwner:owner,__TAURI_INTERNALS__:{invoke:async()=>snapshot}};
+        (async()=>{
+          if (await eval(process.argv[2]) || editor.value || owner.insertedColdDraft) process.exit(1);
+          snapshot.session_id = owner.session;
+          if (!await eval(process.argv[2]) || editor.value !== 'Synthetic question' || !owner.insertedColdDraft) process.exit(6);
+          editor.value = 'replaced';
+          if (await eval(process.argv[1])) process.exit(2);
+          editor.value = window.__voxSmoke.prompt;
+          snapshot.session_id = 'synthetic-other';
+          if (await eval(process.argv[1]) || clicks) process.exit(3);
+          snapshot.session_id = owner.session;
+          if (!await eval(process.argv[1]) || clicks!==1) process.exit(4);
+        })().catch(()=>process.exit(5));
+        """
+        subprocess.run([shutil.which('node') or shutil.which('bun'), '-e', script, click, insert], check=True, timeout=5)
 
     async def test_disabled_send_fails_without_polling_old_conversation(self):
         socket = FakeSocket([terminal()], sent=False)

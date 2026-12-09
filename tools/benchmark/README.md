@@ -18,7 +18,7 @@ plus follow-up, not the Rust host's 24 injected messages**.
 
 ## Typed scope and current acceptance boundary
 
-The Android driver attaches to an **existing running** A17 app. It does not
+By default the Android driver attaches to an **existing running** A17 app. It does not
 build, install, pair, restart ADB, scan networks, clear data, dismiss keyguards,
 or provision providers. Existing Python `websockets` is required. The runner
 selects `--model` through the visible model control, confirms it canonically,
@@ -575,9 +575,8 @@ Sources and answer prose do **not** prove page-read execution: those checks rema
 `unverified`, not `pass`, until an authoritative scoped event surface is available.
 
 Android WebView timings are host-monotonic UI-submit to first nonblank text and terminal-idle
-observations, including 100 ms polling and transport overhead. They are warm
-attached-app measurements, not startup, provider-only, painted-pixel or acoustic
-latency; provider cold/warm state is uncontrolled. No matched baseline or speedup
+observations, including 100 ms polling and transport overhead. Default runs measure a warm attached app. Cold-launch arms additionally record
+launch-to-composer and launch-to-submit offsets. For both modes, provider cold/warm state is uncontrolled. No matched baseline or speedup
 is claimed. Per-turn observer bookkeeping and its CDP/WebDriver round trips can
 perturb observation latency; they are not subtracted or treated as provider timing.
 
@@ -642,6 +641,48 @@ join identities and user data do not enter the exported report. Collection occur
 outside timed streaming/admission. Report truncation is explicit within the
 existing 128 KiB budget. Instrumented debug results establish a current diagnostic
 baseline, not optimized-release performance or historical SQLite regression proof.
+
+### A17 cold-launch comparison
+
+Use the same inspectable APK, model, Fast setting and network for both arms. Before each run,
+select a fresh empty chat, set the requested model, disable Web, TTS, prefetch,
+completion and secondary generation, then stop the idle app. The runner checks
+for an absent app process, launches MainActivity and requires Android to report
+a cold start. It leaves the app running with the synthetic conversation selected.
+
+Run each arm once, then repeat in reversed order. Replace `early` with `delayed`
+for the second condition. Each invocation admits one shared arithmetic case.
+
+```sh
+make benchmark PLATFORM=android DEVICE=a17 BENCHMARK_FLAGS="--allow-device --live --adb $ADB --model $MODEL --cold-launch early --collect-stages --max-live-calls 1"
+```
+
+The early arm submits after observing the composer controls and ownership,
+configuration and journal checks. The delayed arm adds ten seconds before typing.
+Use `launch_to_composer_controls_observed_ms` and `launch_to_submit_observed_ms` to check
+the actual timing in each report. Both start at the host's Activity launch
+command and include ADB, WebView discovery and CDP overhead. Native stage
+times use their existing clock. Each report covers a partial suite.
+The controls observation checks the visible editor and selected model before focus confirmation.
+Cold first-answer and completion timings include the final pre-click session check.
+Use native first-text timing for dispatch-to-answer comparisons. The report records
+the requested Fast setting when available; a null value means unknown.
+OS, network and provider caches can persist across app process deaths.
+
+With `--collect-stages`, inspect the case's `native_model` within the correlated
+stage summary. On a matching Custom-provider build:
+
+- `worker_prewarm_at_submit` samples the Android worker at prompt admission.
+  Queued or resolving work is superseded by this prompt. Handed off means
+  the worker reached its provider call.
+- `prewarm_state` samples the shared Rust HTTP transport at first dispatch.
+  `response_received` means the background HEAD probe received a response.
+  `prewarm_started_ago_ms` and `prewarm_finished_ago_ms` measure time before
+  that sample. `prewarm_skip` records the last deduplication reason, if any.
+- `response_headers_ms` measures first HTTP dispatch to first response headers
+  on completed turns. Compare it with `first_text_ms` to locate the remaining
+  wait for visible text, which can include tool rounds. Connection reuse is
+  unverified. An omitted field represents unavailable evidence.
 
 ## Offline verification commands
 

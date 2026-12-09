@@ -328,6 +328,26 @@ class SuiteTests(unittest.TestCase):
         args.cases = ['page_read','mixed']
         with self.assertRaises(bench.Blocked):
             bench.authorize(args)
+    def test_cold_launch_limits_scope_and_refuses_running_process(self):
+        args = bench.parser().parse_args(['--platform','android','--device','a17','--allow-device',
+            '--live','--adb','synthetic','--cold-launch','early','--max-live-calls','1'])
+        bench.authorize(args)
+        report = {}
+        self.assertEqual([c['id'] for c in bench.select_scenarios(args, report)], ['arithmetic'])
+        self.assertEqual(report['planned_admissions'], 1)
+        for key, value in [('platform','wear'), ('cases',['coding']), ('workload','synthetic-voice'), ('repetitions',2)]:
+            with self.subTest(key=key), patch.object(args, key, value), self.assertRaises(bench.Blocked):
+                bench.authorize(args)
+        def run(*argv):
+            if argv == ('devices','-l'): return 'synthetic device model:SM_A176B'
+            if argv == ('shell','ps','-A','-o','NAME'): return 'NAME\n' + bench.PACKAGE
+            self.fail('Running target must remain untouched')
+        with patch.dict(bench.sys.modules, {'websockets':SimpleNamespace()}), \
+                patch.object(bench, 'ADB', return_value=SimpleNamespace(run=run)), \
+                patch.object(bench, 'build_identity', return_value={}), \
+                self.assertRaisesRegex(bench.Blocked, 'cold_launch_requires_stopped_app'):
+            asyncio.run(bench.run_android(args, {'cleanup':{}}))
+
     def test_android_focus_uses_complete_window_dump(self):
         calls = []
         def run(*args):
@@ -617,7 +637,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             async def evaluate(self, expression): return True
         @asynccontextmanager
         async def connect(*args, **kwargs): yield object()
-        async def suite(ui, args, report, stages):
+        async def suite(ui, args, report, stages, launch_started):
             row = dict(scenario='arithmetic', status='pass', workflow_completed=True,
                        first_answer_ms=1, completed_ms=2)
             report['cases'].append(row)
@@ -771,9 +791,11 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
     async def run_controller(self, fail=False, foreign=False, invalid_answer=False,
                              active_failure=False, before_admission=False, cases=None, blocked_reply=False,
-                             history_seed_turns=1, stages=None, report=None):
+                             history_seed_turns=1, stages=None, report=None, cold_launch=None):
         original = dict(instant='synthetic-original', web_enabled=False, tts_enabled=True,
                         prefetch=False, completion=False)
+        if cold_launch:
+            original.update(instant='synthetic-model', tts_enabled=False, fast_mode=(cold_launch == 'early'))
         prefs = dict(original)
         calls = []
         class UI:
@@ -850,7 +872,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             metrics = {'first_answer_ms':1., 'completed_ms':2.}
             await kwargs['terminal_observer']('synthetic-request', metrics)
             return metrics
-        args = SimpleNamespace(model='synthetic-model', repetitions=1, turn_timeout=1, cases=cases,
+        args = SimpleNamespace(model='synthetic-model', repetitions=1, turn_timeout=1, cases=cases, cold_launch=cold_launch, platform='android', workload='typed',
                                history_seed_turns=history_seed_turns)
         if report is None:
             report = {'cases':[], 'cleanup':{}}
@@ -860,9 +882,9 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(bench, 'ownership', owner), patch.object(bench, 'terminal_validation', validation):
             if fail or invalid_answer or before_admission or blocked_reply in ('native_mismatch','native_source_mismatch'):
                 with self.assertRaises(asyncio.CancelledError if fail == 'cancel' else bench.Blocked):
-                    await bench.run_suite(UI(), args, report, exercise, stages=stages)
+                    await bench.run_suite(UI(), args, report, exercise, stages=stages, launch_started=bench.time.perf_counter() if cold_launch else None)
             else:
-                await bench.run_suite(UI(), args, report, exercise, stages=stages)
+                await bench.run_suite(UI(), args, report, exercise, stages=stages, launch_started=bench.time.perf_counter() if cold_launch else None)
         if foreign:
             self.assertNotEqual(prefs, original)
             self.assertEqual(report['cleanup']['preferences'], 'blocked_ownership_fence')
@@ -870,6 +892,17 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(prefs, original)
             self.assertEqual(report['cleanup']['preferences'], 'pass')
         return calls, report
+
+    async def test_cold_arms_reuse_existing_empty_chat_without_settings_changes(self):
+        for arm in ('early','delayed'):
+            with self.subTest(arm=arm), patch.object(bench.asyncio, 'sleep') as sleep:
+                calls, report = await self.run_controller(cold_launch=arm)
+                self.assertIs(report['fast_mode'], arm == 'early')
+                self.assertEqual(report['admissions']['submitted'], 1)
+                self.assertIn('launch_to_submit_observed_ms', report['cases'][0])
+                self.assertFalse(any(c[0] in ('new','web','tts','model') for c in calls))
+                self.assertEqual(sleep.await_count, int(arm == 'delayed'))
+                if arm == 'delayed': sleep.assert_awaited_once_with(10)
 
     async def test_history_seed_order_and_shared_six_cases(self):
         calls, report = await self.run_controller()
@@ -1194,6 +1227,33 @@ global.window = {{__voxBenchmarkOwner:state.owner, __voxBenchmarkNextSession:sta
                 state.update(value['state'])
                 return value['value']
         return UI(), state
+
+    async def test_cold_cleanup_preserves_uninserted_matching_draft(self):
+        ui, state = self.ui()
+        state['draft'] = 'synthetic arithmetic prompt'
+        await bench.DOMSuiteDriver(ui, None).clear_owned_draft([state['draft']], cold=True)
+        self.assertEqual(state['draft'], 'synthetic arithmetic prompt')
+
+    async def test_cold_composer_requires_loaded_selected_model(self):
+        class UI:
+            async def evaluate(self, expression):
+                script = """
+                const editor = {getClientRects: () => [{}]};
+                const select = {value: '', selectedOptions: [{disabled:true}]};
+                global.window = {__TAURI_INTERNALS__: {}};
+                global.document = {getElementById: id => id === 'promptComposer' ? editor : select};
+                const ready = () => eval(process.argv[1]);
+                if (ready()) process.exit(2);
+                select.value = 'synthetic-model';
+                if (ready()) process.exit(3);
+                select.selectedOptions[0].disabled = false;
+                if (!ready()) process.exit(4);
+                select.disabled = true;
+                if (ready()) process.exit(5);
+                """
+                subprocess.run([JS_RUNTIME, '-e', script, expression], check=True, timeout=5)
+                return True
+        self.assertTrue(await bench.cold_composer_ready(UI(), 'synthetic-model'))
 
     async def test_cancelled_owned_request_need_not_be_a_committed_turn(self):
         ui, state = self.ui()

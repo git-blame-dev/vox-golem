@@ -115,9 +115,13 @@ def journal_files(adb):
     return files
 
 
-def read_journal(adb, baseline=None):
+def read_journal(adb, baseline=None, *, cold_start=False):
     records = []
     for root, private, name, size in journal_files(adb):
+        # A verified new process writes a fresh session. Files present before its
+        # launch cannot contain its generation or its startup.
+        if cold_start and baseline is not None and (root, private, name) in baseline:
+            continue
         limit = min(size + 1, MAX_FILE)
         path = shlex.quote(root + '/' + name)
         raw = _command(adb, root, private,
@@ -125,6 +129,10 @@ def read_journal(adb, baseline=None):
         if not raw.endswith('JOURNAL_END'):
             raise ValueError('journal_read_invalid')
         raw = raw[:-len('JOURNAL_END')]
+        # Windows adb shell can translate each LF in the Android file to CRLF.
+        # Accept that transport representation only if it recovers the exact device byte count.
+        if len(raw.encode('utf-8')) != size and '\r\n' in raw:
+            raw = raw.replace('\r\n', '\n')
         if len(raw.encode('utf-8')) != size:
             raise ValueError('journal_file_limit')
         session = FILE_NAME.fullmatch(name)[1]
@@ -164,6 +172,15 @@ def intervals(events, pairs):
                 raise ValueError('stage_order_invalid')
             values[label] = (marks[end] - marks[start]) / 1_000_000
     return values
+
+
+NATIVE_MODEL_DURATIONS = ('search_ms', 'first_text_ms', 'completed_ms', 'response_headers_ms',
+                          'prewarm_started_ago_ms', 'prewarm_finished_ago_ms')
+NATIVE_MODEL_CATEGORIES = {
+    'prewarm_state': {'unobserved', 'in_flight', 'response_received', 'timed_out', 'failed', 'cancelled'},
+    'prewarm_skip': {'in_flight', 'recent_activity'},
+    'worker_prewarm_at_submit': {'unobserved', 'queued', 'resolving', 'handed_off', 'invalidated', 'failed'},
+}
 
 
 def summarize(records, window, model, web, require_fresh=False):
@@ -208,15 +225,17 @@ def summarize(records, window, model, web, require_fresh=False):
         result['missing_intervals'] = [key for key in PAIRS if key not in result['android_intervals_ms']]
         result['missing_required_intervals'] = [key for key in REQUIRED_INTERVALS if key in result['missing_intervals']]
         for record in metadata:
-            for key in ('search_ms', 'first_text_ms', 'completed_ms'):
-                if key in record:
-                    if not uint(record[key]): return unknown
-                    if key in result['native_model'] and result['native_model'][key] != record[key]: return unknown
-                    result['native_model'][key] = record[key]
-            if 'warm' in record:
-                if type(record['warm']) is not bool: return unknown
-                if 'warm' in result['native_model'] and result['native_model']['warm'] is not record['warm']: return unknown
-                result['native_model']['warm'] = record['warm']
+            for key, value in record.items():
+                if key in NATIVE_MODEL_DURATIONS:
+                    if not uint(value): return unknown
+                elif key in NATIVE_MODEL_CATEGORIES:
+                    if not isinstance(value, str) or value not in NATIVE_MODEL_CATEGORIES[key]: return unknown
+                elif key == 'warm':
+                    if type(value) is not bool: return unknown
+                else:
+                    continue
+                if key in result['native_model'] and result['native_model'][key] != value: return unknown
+                result['native_model'][key] = value
         storage = [r for r in records if r.get('session') == begin['session'] and
                    r.get('parentRun') == begin['run'] and r.get('kind') == 'STORAGE']
         seen_storage = set()
@@ -269,14 +288,15 @@ def summarize(records, window, model, web, require_fresh=False):
             if all(r.get('dropped') == 0 for r in activity):
                 breakdown = intervals(activity, STARTUP_PAIRS)
                 if breakdown:
-                    result['startup'] = {'coverage':'observed', 'condition':'earlier-same-process-startup-not-controller-coldstart', 'android_intervals_ms':breakdown}
+                    result['startup'] = {'coverage':'observed', 'condition':'activity-startup-in-same-process', 'android_intervals_ms':breakdown}
         return result
     except (ValueError, TypeError, KeyError, OverflowError):
         return unknown
 
 
 class Collector:
-    def __init__(self, adb):
+    def __init__(self, adb, *, cold_start=False):
+        self.cold_start = cold_start
         self.adb, self.turns = adb, []
         # A metadata-only watermark excludes prior-boot journals whose boottime
         # values happen to collide. Read journal CONTENT only once after the suite.
@@ -301,7 +321,7 @@ class Collector:
         try:
             if self.baseline is None:
                 raise ValueError('journal_watermark_unavailable')
-            records = read_journal(self.adb, self.baseline)
+            records = read_journal(self.adb, self.baseline, cold_start=self.cold_start)
         except Exception:
             for target, *_ in self.turns:
                 target['local_stages'] = {'coverage':'unverified', 'reason':'bounded_journal_unavailable'}

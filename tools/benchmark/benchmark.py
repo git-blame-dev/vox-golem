@@ -207,6 +207,10 @@ def official_url(url, domain):
 def select_scenarios(args, report=None):
     full = load_scenarios()
     requested = getattr(args, 'cases', None)
+    if getattr(args, 'cold_launch', None):
+        if args.platform != 'android' or args.workload != 'typed' or args.repetitions != 1 or requested not in (None, ['arithmetic']):
+            raise Blocked('cold_launch_requires_android_typed_single_arithmetic')
+        requested = ['arithmetic']
     requested = list(SCENARIO_IDS) if requested is None else requested
     if type(requested) is not list or not requested or len(set(requested)) != len(requested) or any(c not in SCENARIO_IDS for c in requested):
         raise Blocked('scenario_selection_invalid')
@@ -401,6 +405,8 @@ def parser():
     p.add_argument('--repetitions', type=int, choices=range(1, 4), default=1)
     p.add_argument('--history-seed-turns', type=int, choices=range(1, 9), default=1,
                    help='Android normal UI seed admissions before the history follow-up')
+    p.add_argument('--cold-launch', choices=('early', 'delayed'),
+                   help='A17 typed arithmetic from a stopped app and preconfigured empty chat; delayed adds 10 seconds')
     p.add_argument('--collect-stages', action='store_true', help='Android only: bounded content-free local timing journal summary')
     p.add_argument('--max-live-calls', type=int, default=7)
     p.add_argument('--turn-timeout', type=float, default=180)
@@ -815,6 +821,7 @@ BEGIN_OWNERSHIP_JS = """(async () => {
             s.active_request !== null || s.runtime_phase !== 'sleeping' ||
             document.getElementById('promptComposer')?.value !== '' ||
             document.querySelector('[role=dialog]')) return false;
+        window.__voxBenchmarkExecutions = [];
         window.__voxBenchmarkOwner = {token, session:s.session_id, request:null, execution:null,
           baseline:JSON.stringify(s.transcript.map(t => [t.request_id,t.execution_id]))};
         return true;
@@ -1005,11 +1012,11 @@ class DOMSuiteDriver:
         return await terminal_validation(self.ui, case, request, metrics)
     async def exercise(self, model, prompt, **kwargs):
         return await self._exercise(self.ui, model, prompt, **kwargs)
-    async def clear_owned_draft(self, prompts):
+    async def clear_owned_draft(self, prompts, *, cold=False):
         cleared = await self.ui.evaluate(f"""(async () => {{
           {IDLE_FENCE}
           const e = document.getElementById('promptComposer');
-          if (e && {json.dumps(prompts)}.includes(e.value)) {{
+          if ((!{json.dumps(cold)} || owner.insertedColdDraft) && e && {json.dumps(prompts)}.includes(e.value)) {{
             Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(e, '');
             e.dispatchEvent(new Event('input', {{bubbles:true}}));
           }}
@@ -1042,7 +1049,7 @@ async def exercise_semantic_with_native_status(driver, model, prompt, *, row, we
     return await driver.exercise(model, prompt, **kwargs)
 
 
-async def run_suite(ui, args, report, exercise=None, stages=None, *, driver=None):
+async def run_suite(ui, args, report, exercise=None, stages=None, *, driver=None, launch_started=None):
     # Includes bounded admission/transition overhead; cleanup may additionally need
     # bounded cancellation/control deadlines when a timed-out operation is retired.
     selected = select_scenarios(args, report)
@@ -1050,10 +1057,13 @@ async def run_suite(ui, args, report, exercise=None, stages=None, *, driver=None
     deadline = needed * (args.turn_timeout + 30) + 180
     report['suite_deadline_seconds'] = deadline
     async with asyncio.timeout(deadline):
-        await _run_suite(ui, args, report, exercise, stages, driver=driver)
+        await _run_suite(ui, args, report, exercise, stages, driver=driver, launch_started=launch_started)
 
 
-async def _run_suite(ui, args, report, exercise=None, stages=None, *, driver=None):
+async def _run_suite(ui, args, report, exercise=None, stages=None, *, driver=None, launch_started=None):
+    cold = getattr(args, 'cold_launch', None)
+    if cold and launch_started is None:
+        raise Blocked('cold_launch_start_unverified')
     semantic = driver is not None
     if semantic and exercise is not None:
         raise Blocked('semantic_driver_owns_exercise')
@@ -1071,6 +1081,10 @@ async def _run_suite(ui, args, report, exercise=None, stages=None, *, driver=Non
         raise Blocked('preconfigured_prefetch_completion_required')
     if original.get('deep_enabled') is True or original.get('review_enabled') is True:
         raise Blocked('single_generation_profile_required')
+    if cold:
+        fast_mode = original.get('fast_mode')
+        report['fast_mode'] = fast_mode if type(fast_mode) is bool else None
+        await driver.confirm_configuration(args.model, False)
     try:
         await driver.begin_ownership()
     except BaseException:
@@ -1085,6 +1099,8 @@ async def _run_suite(ui, args, report, exercise=None, stages=None, *, driver=Non
     observed_requests = set()
     async def submitted():
         report['admissions']['submitted'] += 1
+        if cold:
+            report['cases'][-1]['launch_to_submit_observed_ms'] = (time.perf_counter() - launch_started) * 1000
     async def admitted(request):
         if request not in observed_requests:
             observed_requests.add(request)
@@ -1097,9 +1113,10 @@ async def _run_suite(ui, args, report, exercise=None, stages=None, *, driver=Non
         await wait_condition(claimed)
     try:
         await ensure_idle()
-        await driver.set_tts(False)
-        await ensure_idle()
-        await driver.select_model(args.model)
+        if not cold:
+            await driver.set_tts(False)
+            await ensure_idle()
+            await driver.select_model(args.model)
         for repetition in range(1, args.repetitions + 1):
             for case in cases:
                 row = {'scenario': case['id'], 'repetition': repetition,
@@ -1110,11 +1127,15 @@ async def _run_suite(ui, args, report, exercise=None, stages=None, *, driver=Non
                     row['history_seed_turns'] = getattr(args, 'history_seed_turns', 1)
                     if row['history_seed_turns'] != 1:
                         row['history_condition'] = 'numbered-normal-ui-seeds-plus-followup-not-24-message-host-history'
-                setup_started = time.perf_counter()
-                await driver.new_chat()
-                row['new_chat_ready_observed_ms'] = (time.perf_counter() - setup_started) * 1000
-                await ensure_idle()
-                await driver.set_web(case['web_enabled'])
+                if cold:
+                    if cold == 'delayed':
+                        await asyncio.sleep(10)
+                else:
+                    setup_started = time.perf_counter()
+                    await driver.new_chat()
+                    row['new_chat_ready_observed_ms'] = (time.perf_counter() - setup_started) * 1000
+                    await ensure_idle()
+                    await driver.set_web(case['web_enabled'])
                 async def confirm():
                     await ensure_idle()
                     if report['admissions']['submitted'] >= report['admissions']['budget']:
@@ -1136,6 +1157,8 @@ async def _run_suite(ui, args, report, exercise=None, stages=None, *, driver=Non
                     kwargs = dict(turn_timeout=args.turn_timeout, confirm_ready=ready,
                                   terminal_observer=observed_terminal, admission_observer=admitted,
                                   submission_observer=submitted)
+                    if cold:
+                        kwargs['cold_launch'] = True
                     if native:
                         if semantic:
                             return await exercise_semantic_with_native_status(driver, args.model, prompt,
@@ -1207,13 +1230,19 @@ async def _run_suite(ui, args, report, exercise=None, stages=None, *, driver=Non
                     await wait_condition(idle, 20)
                 await ensure_idle()
                 prompts = [c['prompt'] for c in cases] + [prompt for c in cases if 'seed' in c for prompt in seed_prompts(args, c)]
-                await driver.clear_owned_draft(prompts)
+                if cold:
+                    await driver.clear_owned_draft(prompts, cold=True)
+                else:
+                    await driver.clear_owned_draft(prompts)
             except BaseException:
                 # A foreign successor must never be stopped or have its preferences changed.
                 report['cleanup']['preferences'] = 'blocked_ownership_fence'
                 raise Blocked('cleanup_ownership_or_retirement_incomplete') from None
             # Attempt each restoration even if a different control or cancellation failed.
-            for restore, value in ((driver.select_model, original['instant']), (driver.set_web, original['web_enabled']), (driver.set_tts, original['tts_enabled'])):
+            restores = () if cold else ((driver.select_model, original['instant']),
+                                        (driver.set_web, original['web_enabled']),
+                                        (driver.set_tts, original['tts_enabled']))
+            for restore, value in restores:
                 try:
                     await ensure_idle()
                     await restore(value)
@@ -1316,14 +1345,15 @@ def source_identity():
             'harness_sha256':harness.hexdigest()}
 
 
-async def ensure_android_webview_focus(ui, adb, report):
+async def ensure_android_webview_focus(ui, adb, report, *, cold_start=False):
     async def focused():
         return await ui.evaluate("document.visibilityState === 'visible' && document.hasFocus()") is True
 
     try:
         if await focused():
             return
-        safe = await ui.evaluate("""(async () => {
+        async def safe_for_focus():
+            return await ui.evaluate("""(async () => {
           const s = await window.__TAURI_INTERNALS__.invoke('get_app_snapshot');
           const composer = document.getElementById('promptComposer');
           const model = document.getElementById('composerInstantSelect');
@@ -1333,8 +1363,10 @@ async def ensure_android_webview_focus(ui, adb, report):
             !!composer.getClientRects().length && !!model && !model.disabled &&
             !!model.getClientRects().length && Array.from(model.options).some(
               o => o.value === model.value && o.value !== '' && !o.disabled);
-        })()""")
-        if safe is not True:
+        })()""") is True
+        if cold_start:
+            await wait_condition(safe_for_focus)
+        elif not await safe_for_focus():
             raise Blocked('webview_not_visible_focused')
         policy = adb.run('shell', 'dumpsys', 'window', 'policy')
         if any(re.findall(r'\b' + key + r'=(true|false)\b', policy) != ['false']
@@ -1352,6 +1384,16 @@ async def ensure_android_webview_focus(ui, adb, report):
         raise Blocked('webview_not_visible_focused') from None
 
 
+async def cold_composer_ready(ui, model):
+    return await ui.evaluate(f'''(() => {{
+      const e = document.getElementById('promptComposer');
+      const select = document.getElementById('composerInstantSelect');
+      return !!window.__TAURI_INTERNALS__ && !!e && !e.disabled && !e.readOnly &&
+        !!e.getClientRects().length && !!select && !select.disabled &&
+        select.value === {json.dumps(model)} && select.selectedOptions[0]?.disabled === false;
+    }})()''') is True
+
+
 async def run_android(args, report):
     try:
         import websockets
@@ -1360,12 +1402,30 @@ async def run_android(args, report):
     adb = ADB(args.adb, args.ssh, args.remote_adb)
     adb.device = select_a17(adb.run('devices', '-l'))
     report['build'] = build_identity(adb, args)
-    pid = adb.run('shell', 'pidof', PACKAGE)
-    if not pid.isdecimal():
+    cold = getattr(args, 'cold_launch', None)
+    if cold:
+        # pidof returns 1 for an absent process; ps succeeds in that expected state.
+        names = adb.run('shell', 'ps', '-A', '-o', 'NAME').splitlines()
+        if not names or names[0].strip() != 'NAME' or any(n.strip() == PACKAGE or n.strip().startswith(PACKAGE + ':') for n in names):
+            raise Blocked('cold_launch_requires_stopped_app')
+    elif not adb.run('shell', 'pidof', PACKAGE).isdecimal():
         raise Blocked('existing_single_running_app_required')
+    stages = None
+    if getattr(args, 'collect_stages', False):
+        spec = importlib.util.spec_from_file_location('typed_benchmark_stages', Path(__file__).with_name('stages.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        stages = module.Collector(adb, cold_start=bool(cold))
+        report['stage_collection'] = {'platform':'android', 'clock':'device-boottime-selection-only',
+            'status':'requested', 'boundary':'same-generation-Android-elapsedNanos-and-native-own-clock-durations',
+            'overlap':'inclusive-not-additive-store_total-native_dispatch-projection-refresh_reload-quota',
+            'sqlite':'elapsed-not-pure-CPU-BEGIN-may-busy-wait-commit-WAL-not-isolated-fsync'}
     # No installation, data clearing, keyguard dismissal or user text inspection.
     adb.run('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
-    adb.run('shell', 'am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
+    launch_started = time.perf_counter()
+    launch = adb.run('shell', 'am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
+    if cold and not re.search(r'^LaunchState:\s*COLD\s*$', launch, re.MULTILINE):
+        raise Blocked('cold_launch_not_confirmed_by_activity_manager')
     pid = adb.run('shell', 'pidof', PACKAGE)
     if not pid.isdecimal():
         raise Blocked('foreground_single_app_process_required')
@@ -1373,11 +1433,24 @@ async def run_android(args, report):
     if not any(PACKAGE in line for line in focus.splitlines() if 'mCurrentFocus=' in line):
         raise Blocked('app_not_focused')
     with owned_forward(adb, args.port, pid, report['cleanup']), owned_tunnel(args.ssh, args.port, report['cleanup']):
-        with urllib.request.urlopen(f'http://127.0.0.1:{args.port}/json', timeout=10) as response:
-            targets = json.loads(response.read(1024 * 1024))
-        candidates = [t for t in targets if t.get('type') == 'page' and
-                      urlsplit(t.get('url', '')).hostname in ('tauri.localhost', 'localhost')]
-        if len(candidates) != 1:
+        candidates = []
+        async def discover():
+            nonlocal candidates
+            try:
+                with urllib.request.urlopen(f'http://127.0.0.1:{args.port}/json', timeout=2 if cold else 10) as response:
+                    targets = json.loads(response.read(1024 * 1024))
+            except (OSError, ValueError):
+                if cold:
+                    return False
+                raise
+            candidates = [t for t in targets if t.get('type') == 'page' and
+                          urlsplit(t.get('url', '')).hostname in ('tauri.localhost', 'localhost')]
+            if len(candidates) > 1:
+                raise Blocked('unique_app_webview_required')
+            return bool(candidates)
+        if cold:
+            await wait_condition(discover)
+        elif not await discover():
             raise Blocked('unique_app_webview_required')
         parsed = urlsplit(candidates[0].get('webSocketDebuggerUrl', ''))
         if parsed.scheme != 'ws' or not parsed.path.startswith('/devtools/page/'):
@@ -1385,19 +1458,13 @@ async def run_android(args, report):
         url = urlunsplit(('ws', f'127.0.0.1:{args.port}', parsed.path, '', ''))
         async with websockets.connect(url, open_timeout=10, close_timeout=10, max_size=1024*1024) as socket:
             ui = smoke_module().CDP(socket, 10)
-            await ensure_android_webview_focus(ui, adb, report)
-            stages = None
-            if getattr(args, 'collect_stages', False):
-                spec = importlib.util.spec_from_file_location('typed_benchmark_stages', Path(__file__).with_name('stages.py'))
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-                stages = module.Collector(adb)
-                report['stage_collection'] = {'platform':'android', 'clock':'device-boottime-selection-only',
-                    'status':'requested', 'boundary':'same-generation-Android-elapsedNanos-and-native-own-clock-durations',
-                    'overlap':'inclusive-not-additive-store_total-native_dispatch-projection-refresh_reload-quota',
-                    'sqlite':'elapsed-not-pure-CPU-BEGIN-may-busy-wait-commit-WAL-not-isolated-fsync'}
+            if cold:
+                await wait_condition(lambda: cold_composer_ready(ui, args.model))
+                report['measurement']['condition'] = 'verified-cold-app-process-provider-state-uncontrolled'
+                report['measurement']['launch_to_composer_controls_observed_ms'] = (time.perf_counter() - launch_started) * 1000
+            await ensure_android_webview_focus(ui, adb, report, cold_start=bool(cold))
             try:
-                await run_suite(ui, args, report, stages=stages)
+                await run_suite(ui, args, report, stages=stages, launch_started=launch_started if cold else None)
             finally:
                 if stages:
                     stages.finish()
@@ -1415,6 +1482,12 @@ def main():
     if not (args.platform == 'desktop' and args.workload in ('synthetic-voice', 'typed-speech')):
         try:
             reject_desktop_voice_options(args)
+        except Blocked as error:
+            print(str(error), file=sys.stderr)
+            return 1
+    if args.cold_launch:
+        try:
+            select_scenarios(args)
         except Blocked as error:
             print(str(error), file=sys.stderr)
             return 1
@@ -1454,6 +1527,12 @@ def main():
     report['limitations'] += ['Synthetic conversations are retained; no app data is deleted.',
                               'Installed signing certificate not independently verified.',
                                'Budget bounds UI admissions, not native internal tool or provider retries.']
+    if args.cold_launch:
+        report['measurement'].update(condition='cold-app-process-requested-provider-state-uncontrolled',
+                                     boundary='host-before-final-session-check-to-observed-answer-and-terminal-idle',
+                                     cold_launch_arm=args.cold_launch,
+                                     extra_wait_seconds=10 if args.cold_launch == 'delayed' else 0)
+        report['limitations'][0] = 'Launch-to-submit includes host/ADB/CDP overhead; provider socket reuse is unverified.'
     if args.platform == 'wear':
         report['measurement'] = {
             'clock':'device-elapsed-realtime',

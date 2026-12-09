@@ -37,6 +37,20 @@ class StagesTest(unittest.TestCase):
         self.assertNotIn('00000000', json.dumps(result))
         self.assertEqual(result['startup']['coverage'], 'unverified')
 
+    def test_native_transport_evidence_is_optional_and_allowlisted(self):
+        events = self.events()
+        self.assertEqual(self.profile(events)['native_model'], {})
+        fields = dict(response_headers_ms=18, prewarm_state='in_flight', prewarm_started_ago_ms=4,
+                      prewarm_skip='in_flight', worker_prewarm_at_submit='handed_off')
+        events[2].update(fields)
+        self.assertEqual(self.profile(events)['native_model'], fields)
+        for key, value in [('prewarm_state', 'arbitrary text'), ('response_headers_ms', True),
+                           ('prewarm_finished_ago_ms', -1), ('worker_prewarm_at_submit', [])]:
+            bad = events[:2] + [dict(events[2], **{key:value})] + events[3:]
+            self.assertNotIn('native_model', self.profile(bad))
+        conflicting = events + [dict(events[2], prewarm_state='response_received')]
+        self.assertNotIn('native_model', self.profile(conflicting))
+
     def full_events(self):
         events = self.events()
         marks = ('ADMISSION_QUEUED', 'ADMITTED', 'SETTLEMENT_QUEUED', 'SETTLEMENT_DEQUEUED',
@@ -178,6 +192,11 @@ class StagesTest(unittest.TestCase):
         self.assertEqual(len(adb.commands), 2)  # No fallback read once external selected.
         baseline = {('/storage/emulated/0/Android/data/' + self.s.PACKAGE + '/files/diagnostics/assistant-timing', False, name):len(text.encode())}
         self.assertFalse(self.s.read_journal(ADB(f'{name} {len(text.encode())}', text), baseline)[0]['_fresh'])
+        windows = ADB(f'{name} {len(text.encode())}', text.replace('\n', '\r\n'))
+        self.assertTrue(self.s.read_journal(windows, {}, cold_start=True)[0]['_fresh'])
+        old = ADB(f'{name} {len(text.encode())}', text)
+        self.assertEqual(self.s.read_journal(old, baseline, cold_start=True), [])
+        self.assertEqual(len(old.commands), 1)
         for listing in (f'../{name} 1', f'{name} {256*1024+1}', '\n'.join([f'{name} 262144'] * 33)):
             adb = ADB(listing, 'x' * 262144)
             with self.assertRaises((ValueError, json.JSONDecodeError)):

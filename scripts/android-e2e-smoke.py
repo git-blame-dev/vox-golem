@@ -77,24 +77,43 @@ OBSERVE = """(() => {
 })()"""
 
 
+# Evaluate after the snapshot promise resolves, in the same JS continuation as the edit or click.
+COLD_SESSION_CHECK = """const snapshot = await window.__TAURI_INTERNALS__.invoke('get_app_snapshot');
+ if (!owner || owner !== window.__voxBenchmarkOwner || owner.baseline !== '[]' ||
+     snapshot.session_id !== owner.session ||
+     snapshot.active_request !== null || snapshot.runtime_phase !== 'sleeping' ||
+     snapshot.transcript.length !== 0) return false;"""
+
+
 async def exercise_ui(cdp, model, prompt, turn_timeout=30, poll_interval=0.1,
                       confirm_ready=None, terminal_observer=None, admission_observer=None,
-                      submission_observer=None):
+                      submission_observer=None, cold_launch=False):
     evaluate = cdp.evaluate
     ids = await evaluate(BASELINE)
     if not isinstance(ids, list):
         raise RuntimeError('Transcript observation contract unavailable')
     try:
-        ready = await evaluate(f"""(() => {{
+        ready = await evaluate(f"""(async () => {{
+ const cold = {json.dumps(cold_launch)};
+ const owner = cold ? window.__voxBenchmarkOwner : null;
+ if (cold) {{
+   {COLD_SESSION_CHECK}
+ }}
  const select = document.getElementById('composerInstantSelect');
  const option = Array.from(select?.options || []).find(o => o.value === {json.dumps(model)} && !o.disabled);
  if (!option) return false;
- select.value = option.value;
- select.dispatchEvent(new Event('change', {{bubbles: true}}));
- window.__voxSmoke = {{ids: {json.dumps(ids)}, prompt: {json.dumps(prompt)}}};
  const ta = document.getElementById('promptComposer');
  if (!ta) return false;
+ if (cold && (select.disabled || select.value !== option.value ||
+              ta.disabled || ta.readOnly || ta.value !== '' || document.querySelector('[data-turn-role]'))) return false;
+ if (select.value !== option.value) {{
+   select.value = option.value;
+   select.dispatchEvent(new Event('change', {{bubbles: true}}));
+ }}
+ window.__voxSmoke = {{ids: {json.dumps(ids)}, prompt: {json.dumps(prompt)},
+   coldOwner: owner, model: option.value}};
  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, {json.dumps(prompt)});
+ if (cold) owner.insertedColdDraft = true;
  ta.dispatchEvent(new Event('input', {{bubbles: true}}));
  return true;
 }})()""")
@@ -104,10 +123,21 @@ async def exercise_ui(cdp, model, prompt, turn_timeout=30, poll_interval=0.1,
         if confirm_ready is not None:
             await confirm_ready()
         started = time.perf_counter()
-        sent = await evaluate("""(() => {
+        sent = await evaluate("""(async () => {
+ const probe = window.__voxSmoke;
+ if (!probe) return false;
+ if (probe.coldOwner) {
+   const owner = probe.coldOwner;
+   """ + COLD_SESSION_CHECK + """
+ }
  const ta = document.getElementById('promptComposer');
  const button = ta?.closest('form')?.querySelector('button[type="submit"]');
- if (!button || button.disabled) return false;
+ if (!button || button.disabled || window.__voxSmoke !== probe || ta.value !== probe.prompt) return false;
+ if (probe.coldOwner) {
+   const select = document.getElementById('composerInstantSelect');
+   if (window.__voxBenchmarkOwner !== probe.coldOwner || !select || select.disabled ||
+       select.value !== probe.model || select.selectedOptions[0]?.disabled !== false) return false;
+ }
  button.click(); return true;
 })()""")
         if sent is not True:
