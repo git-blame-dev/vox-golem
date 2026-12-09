@@ -92,12 +92,12 @@ cp "$root/apps/desktop-tauri/src-tauri/tauri.conf.json" "$project/apps/desktop-t
 
 workflow_step() {
   bun -e '
-    const [path, name] = Bun.argv.slice(1);
+    const [path, name, job = "release"] = Bun.argv.slice(1);
     const workflow = Bun.YAML.parse(await Bun.file(path).text());
-    const step = workflow.jobs.release.steps.find((candidate) => candidate.name === name);
+    const step = workflow.jobs[job].steps.find((candidate) => candidate.name === name);
     if (!step?.run) throw new Error(`workflow step not found: ${name}`);
     process.stdout.write(`${step.run}\n`);
-  ' "$root/.github/workflows/release.yml" "$1"
+  ' "$root/.github/workflows/release.yml" "$@"
 }
 
 bun -e '
@@ -109,10 +109,13 @@ bun -e '
   const installTestCli = testCommands.indexOf("cargo install tauri-cli --version 2.11.1 --locked");
   const runTests = testCommands.indexOf("make test");
   assert.ok(installTestCli >= 0 && installTestCli < runTests, "release tests require the pinned Tauri CLI");
+  assert.equal(workflow.jobs.test.needs, "preflight");
+  assert.equal(workflow.jobs.test.if, "needs.preflight.outputs.build == \u0027true\u0027");
+  assert.deepEqual(workflow.jobs.release.needs, ["preflight", "test"]);
+  assert.equal(workflow.jobs.preflight.outputs.build, "${{ steps.eligibility.outputs.build }}");
   const steps = workflow.jobs.release.steps;
   const index = (name) => steps.findIndex((step) => step.name === name);
   const install = index("Install release dependencies");
-  const identityIndex = index("Compute candidate identity");
   const linuxIndex = index("Build Linux AppImage with pinned Tauri action");
   const prepareWindowsIndex = index("Prepare Windows native bundle inputs");
   const windowsIndex = index("Build Windows NSIS with pinned Tauri action");
@@ -120,7 +123,7 @@ bun -e '
   const publisher = index("Complete and publish draft");
   assert.ok(install >= 0 && install < linuxIndex);
   assert.equal(steps[install].run, "bun install --frozen-lockfile");
-  const identity = steps[identityIndex];
+  const identity = workflow.jobs.preflight.steps.find((step) => step.name === "Compute candidate identity");
   assert.equal(identity.env.GH_TOKEN, "${{ github.token }}");
   assert.match(identity.run, /scripts\/select-release-version\.sh "\$GITHUB_REPOSITORY" "\$TARGET_SHA"/);
   assert.doesNotMatch(identity.run, /CI_RUN_NUMBER/);
@@ -230,7 +233,7 @@ cp "$FAKE_MANIFEST" "$output"
 EOF
 chmod 0755 "$temp_dir/bin/gh" "$temp_dir/bin/curl"
 
-preflight_command="$(workflow_step 'Verify release eligibility')"
+preflight_command="$(workflow_step 'Verify release eligibility' preflight)"
 target='0123456789abcdef0123456789abcdef01234567'
 candidate='v2026.7.27-42'
 draft="$(jq -cn --arg tag "$candidate" --arg target "$target" '[{tag_name:$tag,target_commitish:$target,draft:true,prerelease:false,assets:[]}]')"
