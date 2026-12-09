@@ -1,5 +1,6 @@
 package dev.gitblame.voxgolem.android.wear.assistant
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -113,17 +114,17 @@ private fun AssistantPage.backPage() = when (this) {
 internal fun assistantCompletedReplyLabel(turn: AssistantTurn, replyMetrics: (String?) -> Long? = { null }): String =
     assistantReplyLabel(turn.requestKey?.let(replyMetrics), refusal = turn.refusal)
 
-internal fun assistantStreamingReplyLabel(state: AssistantState, replyMetrics: (String?) -> Long? = { null }): String {
-    val key = state.providerRequestId?.takeIf(String::isNotBlank)
-    val milliseconds = key?.let { replyMetrics(it) ?: state.firstTextMs }
-    return assistantReplyLabel(milliseconds, provisional = true)
+internal fun assistantStreamingReplyLabel(reply: AssistantProjectedReply, replyMetrics: (String?) -> Long? = { null }): String {
+    val milliseconds = reply.requestKey?.takeIf(String::isNotBlank)
+        ?.takeIf { reply.text.isNotBlank() }
+        ?.let { replyMetrics(it) ?: reply.firstTextMs }
+    return assistantReplyLabel(milliseconds)
 }
 
-private fun assistantReplyLabel(firstTextMs: Long?, refusal: Boolean = false, provisional: Boolean = false): String = buildString {
+private fun assistantReplyLabel(firstTextMs: Long?, refusal: Boolean = false): String = buildString {
     append("Assistant")
     firstTextMs?.takeIf { it >= 0 }?.let { append(" · ${formatVisibleDuration(it)}") }
     if (refusal) append(" · declined")
-    if (provisional) append(" · not saved yet")
 }
 
 internal data class AssistantPagedChatsState(
@@ -533,7 +534,7 @@ private fun ChatScreen(
         reading.currentRequestKey == activeRequestOwner) {
         turns.lastOrNull {
             (state.providerRequestId != null && it.requestKey == state.providerRequestId) ||
-                assistantIdKey(it.id) == state.selectedHead?.let(::assistantIdKey)
+                it.id == state.selectedHead?.let(::assistantIdKey)
         }
     } else null
     val replyIndex = when {
@@ -611,7 +612,7 @@ private fun ChatScreen(
                 bottom = 0.dp,
             )
             LazyColumn(Modifier.fillMaxSize()
-                // Exclude the persistent action from the entire viewport, including middle history.
+                // Keep the visible dock clear of text throughout the transcript.
                 .padding(top = inset, bottom = CompactEdgeButtonDefaults.readingBottomInset(maxHeight))
                 .listRotary(list, active) { delta ->
                     if (delta != 0f) reading.readOlder(list.canScrollForward || (delta < 0f && list.canScrollBackward))
@@ -672,14 +673,7 @@ private fun ChatScreen(
                         }
                     }
                     item(key = itemKeys.answer(turn)) {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(assistantCompletedReplyLabel(turn, replyMetrics), style = wearTextStyle(MaterialTheme.typography.labelMedium))
-                            Text(turn.answer, onTextLayout = { actions.replyLayout(turn.requestKey) },
-                                modifier = Modifier.drawWithContent {
-                                    drawContent()
-                                    actions.replyDrawSubmitted(turn.requestKey)
-                                })
-                        }
+                        AssistantSavedReply(turn, replyMetrics, actions.replyLayout, actions.replyDrawSubmitted)
                     }
                 }
                 items(promptsBeforeReply, key = { it.key }) { prompt ->
@@ -691,13 +685,14 @@ private fun ChatScreen(
                 reply?.let { projected -> item(key = projected.key) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val waiting = projected.text.isBlank()
-                        Text(assistantReplyLabel(if (waiting) null else projected.requestKey?.let { replyMetrics(it) ?: projected.firstTextMs }, provisional = true),
+                        Text(assistantStreamingReplyLabel(projected, replyMetrics),
                             style = wearTextStyle(MaterialTheme.typography.labelMedium))
-                        Text(if (waiting) assistantToolActivity(state) ?: "Thinking…" else projected.text,
-                            onTextLayout = { if (!waiting) actions.replyLayout(projected.requestKey) },
+                        if (waiting) AssistantStatusPill(assistantToolActivity(state) ?: "Thinking…")
+                        else Text(projected.text,
+                            onTextLayout = { actions.replyLayout(projected.requestKey) },
                             modifier = Modifier.drawWithContent {
                                 drawContent()
-                                if (!waiting) actions.replyDrawSubmitted(projected.requestKey)
+                                actions.replyDrawSubmitted(projected.requestKey)
                             })
                     }
                 } }
@@ -708,7 +703,7 @@ private fun ChatScreen(
                     }
                 }
                 assistantToolActivity(state)?.takeIf { reply == null || reply.text.isNotBlank() }?.let { activity -> item(key = "tool-activity") {
-                    Text(activity, style = wearTextStyle(MaterialTheme.typography.labelMedium), color = MaterialTheme.colorScheme.primary)
+                    AssistantStatusPill(activity)
                 } }
                 assistantRequestError(state)?.let { item(key = "request-error") { Text(assistantErrorText(it), color = MaterialTheme.colorScheme.error) } }
                 assistantVisibleVoiceErrors(voice).forEach { error ->
@@ -744,7 +739,7 @@ private fun ChatScreen(
                 }
             }
             if (showLatest) {
-                // Both dock controls share the same viewport clearance, so swapping preserves the readable end.
+                // Use the same visual clearance for both controls so swapping preserves the readable end.
                 IconButton(onClick = {
                     scope.launch { reading.jumpLatest({ list.canScrollForward }) {
                         list.scrollToEnd()
@@ -753,7 +748,7 @@ private fun ChatScreen(
                     .padding(bottom = CompactEdgeButtonDefaults.BottomInset).size(CompactEdgeButtonDefaults.Height).semantics { contentDescription = "Jump to latest" },
                     colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Transparent,
                         disabledContainerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground)) {
-                    LatestGlyph()
+                    Box(Modifier.offset(y = CompactEdgeButtonDefaults.ChatVisualOffset)) { LatestGlyph() }
                 }
             }
         }
@@ -962,6 +957,33 @@ private fun SpeechSelectionScreen(state: AssistantState, voice: AssistantVoiceSt
 }
 
 @Composable
+private fun AssistantStatusPill(label: String) {
+    Text(label, modifier = Modifier.wrapContentWidth(Alignment.Start)
+        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.55f), CircleShape)
+        .padding(horizontal = 6.dp, vertical = 1.dp),
+        style = wearTextStyle(MaterialTheme.typography.labelSmall),
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun AssistantSavedReply(
+    turn: AssistantTurn, replyMetrics: (String?) -> Long?, replyLayout: (String?) -> Unit, replyDrawSubmitted: (String?) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(assistantCompletedReplyLabel(turn, replyMetrics), style = wearTextStyle(MaterialTheme.typography.labelMedium))
+        Text(turn.answer, onTextLayout = { replyLayout(turn.requestKey) },
+            modifier = Modifier.drawWithContent {
+                drawContent()
+                replyDrawSubmitted(turn.requestKey)
+            })
+        if (turn.sources.isNotEmpty()) {
+            Text("Sources on phone", style = wearTextStyle(MaterialTheme.typography.labelSmall),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 private fun ActionButton(label: String, enabled: Boolean, action: () -> Unit) {
     FilledTonalButton(onClick = action, enabled = enabled,
         label = { Text(label, style = wearTextStyle(LocalTextStyle.current), maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip) },
@@ -991,7 +1013,7 @@ private fun PrimaryEdgeButton(state: AssistantState, voice: AssistantVoiceState,
         AssistantPrimaryAction.TALK -> if (voice.missingSpeechServices) onMissingSpeech else actions.conversationMode
         AssistantPrimaryAction.ASK -> if (voice.missingSpeechServices) onMissingSpeech else actions.dictate
     }
-    CompactEdgeButton(onClick = action, enabled = control.enabled, contentDescription = control.action.description) {
+    CompactEdgeButton(onClick = action, enabled = control.enabled, contentDescription = control.action.description, compactChatVisual = true) {
         when (control.action) {
             AssistantPrimaryAction.STOP -> ActionGlyph(AssistantActionIcon.STOP, control.action.description)
             AssistantPrimaryAction.SEND -> ActionGlyph(AssistantActionIcon.SEND, control.action.description)
@@ -1188,7 +1210,7 @@ internal class AssistantPromptPresentation {
         }
         selection = selected
         if (historyReady) {
-            val canonicalIds = history.turns.map { assistantIdKey(it.id) }.toSet()
+            val canonicalIds = history.turns.map { it.id }.toSet()
             submitted.removeAll { it.conversation == conversation && it.settledHead in canonicalIds }
         }
         lastUtterance = voice.dictation.utterance
@@ -1296,7 +1318,7 @@ internal class AssistantHistoryPresentation {
             validatedSelection == (owner.conversation to owner.baseHead) &&
             history.conversation?.let(::assistantIdKey) == owner.conversation && history.head?.let(::assistantIdKey) == owner.baseHead
         val canonicalTurn = if (ready && owner?.settledHead != null) history.turns.firstOrNull {
-            assistantIdKey(it.id) == owner.settledHead && it.requestKey == owner.requestKey
+            it.id == owner.settledHead && it.requestKey == owner.requestKey
         } else null
         val canonicalReply = canonicalTurn != null
         val reply = if (canonicalReply) null else owner?.takeIf { it.text.isNotBlank() || state.busy }?.let {
@@ -1315,7 +1337,7 @@ internal class AssistantHistoryPresentation {
         val itemKeys = cachedItemKeys
         val readingAnchor = anchor?.let { previousItemKeys.anchorKey(it.first) to it.second }
         val retiredPromptKey = if (ready && !state.busy && requestKey != null) history.turns.firstOrNull {
-            assistantIdKey(it.id) == selected.second && it.requestKey == requestKey
+            it.id == selected.second && it.requestKey == requestKey
         }?.requestKey?.let(::assistantPromptItemKey) else null
         if (canonicalReply) replyOwner = null
         if (!ready) {

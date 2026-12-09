@@ -36,6 +36,7 @@ import kotlin.math.sqrt
 internal const val CAPTURE_SAVED_FEEDBACK_MILLIS = 4_000L
 internal const val ARTWORK_ZOOM_MILLIS = 1_500
 internal const val ARTWORK_ROTATION_MILLIS = 8_533
+private const val ARTWORK_EDGE_CROP_ZOOM = 1.13f
 internal const val ARTWORK_PHASE_ZOOM = 2f
 internal const val WEAR_CONTROL_TARGET_DP = 48
 internal const val WEAR_CONTROL_VISUAL_DP = 26.8f
@@ -51,7 +52,7 @@ internal fun wearPolarControlInset(width: Float, height: Float, round: Boolean):
 @Composable
 internal fun wearTextStyle(base: TextStyle): TextStyle {
     val density = LocalDensity.current
-    return base.copy(shadow = Shadow(Color.Black, Offset(0f, with(density) { 1.dp.toPx() }), with(density) { 3.dp.toPx() }))
+    return base.copy(shadow = Shadow(Color.Black, Offset(0f, with(density) { 1.5.dp.toPx() }), with(density) { 2.dp.toPx() }))
 }
 
 internal fun artworkBaseFit(widthPx: Float, heightPx: Float, inkFraction: Float): Float {
@@ -92,7 +93,9 @@ internal fun CaptureArtwork(modifier: Modifier = Modifier) {
     val inkFraction = context.resources.getFraction(R.fraction.artwork_ink_fraction, 1, 1)
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
         val diameter = minOf(maxWidth, maxHeight)
-        val fit = artworkBaseFit(with(density) { maxWidth.toPx() }, with(density) { maxHeight.toPx() }, inkFraction)
+        // Let the round screen crop the outer part of the ring while keeping the artwork centered.
+        val fit = artworkBaseFit(with(density) { maxWidth.toPx() }, with(density) { maxHeight.toPx() }, inkFraction) *
+            ARTWORK_EDGE_CROP_ZOOM
         Image(
             painter = painterResource(R.drawable.capture_background),
             contentDescription = null,

@@ -149,6 +149,7 @@ enum Kind {
     Context,
     Commit,
     Complete,
+    CompleteDisplay,
     Select,
     LocalState,
     ProjectionStillCurrent,
@@ -233,8 +234,8 @@ impl Request {
             Kind::Replication => &[0],
             Kind::Read => &[0],
             Kind::Commit => &[1, 2, 3],
-            Kind::Complete if self.tool_outcome.0.is_some() => &[3, 16],
-            Kind::Complete => &[3],
+            Kind::Complete | Kind::CompleteDisplay if self.tool_outcome.0.is_some() => &[3, 16],
+            Kind::Complete | Kind::CompleteDisplay => &[3],
             Kind::Select => &[4],
             Kind::ProjectionStillCurrent => &[4, 5],
             Kind::Context => &[6, 7],
@@ -369,7 +370,7 @@ fn execute(store: &mut Store, raw: &str) -> Result<String, Error> {
             let completion: Option<OperationId> = parse(&request.completion)?;
             success(store.import_records(records, parse(&request.receive)?, completion.as_ref())?)
         }
-        Kind::Complete => {
+        Kind::Complete | Kind::CompleteDisplay => {
             if self::raw(&request.completion)?.len() > MAX_ENCODED_OPERATION_BYTES {
                 return Err(codec::limit("encoded_operation_bytes").into());
             }
@@ -379,10 +380,26 @@ fn execute(store: &mut Store, raw: &str) -> Result<String, Error> {
                 .as_ref()
                 .map(|_| parse(&request.tool_outcome))
                 .transpose()?;
-            success(store.complete_body_with_tool_outcome(
+            let completed = store.complete_body_with_tool_outcome(
                 parse::<OperationBody>(&request.completion)?,
                 tool_outcome,
-            )?)
+            )?;
+            if matches!(request.kind, Kind::CompleteDisplay) {
+                #[derive(serde::Serialize)]
+                struct DisplayCompletion<'a> {
+                    saved: bool,
+                    head: &'a OperationId,
+                    turn: Option<voxgolem_core::ipc::Turn>,
+                }
+                success(DisplayCompletion {
+                    saved: completed.saved,
+                    head: &completed.record.operation.id,
+                    // Report a durable save even if its display projection is unavailable.
+                    turn: voxgolem_core::ipc::turn_from_record(&completed.record, None).ok(),
+                })
+            } else {
+                success(completed)
+            }
         }
         Kind::Select => {
             store.select(parse(&request.selection)?)?;
@@ -758,6 +775,32 @@ mod tests {
         assert_eq!(
             output["storageTiming"]["metrics"]["native_response_encode"]["count"],
             1
+        );
+        assert!(output["value"]["record"].is_object());
+        let mut display_command: serde_json::Value = serde_json::from_str(&completed).unwrap();
+        let request_id = store.allocate_id().unwrap();
+        display_command["kind"] = "complete_display".into();
+        display_command["completion"]["request"] = serde_json::json!(request_id);
+        display_command["completion"]["answer"] =
+            serde_json::json!({"kind":"refusal", "reason":"Synthetic refusal"});
+        let displayed = execute(&mut store, &display_command.to_string()).unwrap();
+        let displayed: serde_json::Value = serde_json::from_str(&displayed).unwrap();
+        let value = &displayed["value"];
+        assert_eq!(value["saved"], true);
+        assert!(value.get("record").is_none());
+        let turn = &value["turn"];
+        assert_eq!(turn["request_id"], turn["execution_id"]["generation"]);
+        assert_eq!(
+            turn["answer"]["id"],
+            format!(
+                "{}:{}",
+                value["head"]["replica"].as_str().unwrap(),
+                value["head"]["sequence"].as_str().unwrap()
+            )
+        );
+        assert_eq!(
+            turn["answer"]["content"],
+            serde_json::json!({"kind":"refusal","text":"Synthetic refusal"})
         );
         assert!(!view["value"].as_object().unwrap().contains_key("records"));
         assert!(!view["value"]

@@ -297,7 +297,7 @@
   margin-inline-start: auto;
   max-width: min(85%, 34rem);
   border-radius: 1.25rem 1.25rem .35rem 1.25rem;
-  padding: .75rem 1rem .25rem;
+  padding: .75rem 1rem;
   background: var(--message-user-bg);
   border: none;
   box-shadow: none;
@@ -583,70 +583,32 @@
   font-variant-numeric: tabular-nums;
 }
 
-.message__footer {
-  display: flex;
-  position: relative;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: 0.35rem;
-  margin-top: 0.1rem;
-  margin-bottom: 0;
-  padding-bottom: 0;
+.message__footer { margin-top: 0.1rem; }
+
+.message__copyable:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
 }
 
-.message__footer[data-has-copy] {
-  min-height: 24px;
-  padding-inline-end: 56px;
-}
-
-.message__footer > .conversation__timings {
-  margin-inline-end: auto;
-}
-
-.message__footer > .message__copy-button {
-  position: absolute;
-  inset-inline-end: 0;
-  bottom: 0;
-}
-
-/* Reserve only the final line's right edge for the overlapping touch target. */
-:is(.message, .answer-stage):has(> .message__footer[data-has-copy]) > :is(.message__content, .answer-stage__answer)::after {
-  content: '';
-  display: inline-block;
-  width: 56px;
-  height: 0;
-}
-
-.message__copy-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-target);
-  height: var(--control-target);
-  padding: 0;
-  border: 1px solid transparent;
+.message__copy-status {
+  position: fixed;
+  z-index: 5;
+  inset-block-start: max(1rem, env(safe-area-inset-top));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-soft);
   border-radius: 999px;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  opacity: 1;
-}
-
-.message__copy-button:hover,
-.message__copy-button[data-copied='true'] {
-  opacity: 1;
+  padding: .35rem .8rem;
   color: var(--text-primary);
-  background: var(--surface-control-hover);
+  background: var(--surface-panel);
+  pointer-events: none;
 }
 
-.message__copy-button svg {
-  width: 20.7px;
-  height: 20.7px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+@media (pointer: coarse) {
+  .message__copyable {
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
 }
 
 .capture-history { min-height: 0; overflow: auto; padding: 1rem max(1rem, env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }

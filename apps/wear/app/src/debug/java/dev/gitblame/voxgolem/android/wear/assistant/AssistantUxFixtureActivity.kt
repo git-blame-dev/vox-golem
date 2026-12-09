@@ -154,7 +154,7 @@ class AssistantUxFixtureActivity : ComponentActivity() {
     fun completeRequest(answer: String = SAVED_ANSWER, deferHistory: Boolean = false, request: Int = memory.sends) {
         if (!memory.ownsRequest(request)) return
         val id = syntheticId(100 + memory.sends)
-        memory.completedTurn = AssistantTurn(id, memory.state.draft, answer, false)
+        memory.completedTurn = AssistantTurn(assistantIdKey(id), memory.state.draft, answer, false)
         memory.state = memory.state.copy(busy = false, provisional = "", draft = "", selectedHead = id,
             clientRequestToken = null, providerRequestId = null, error = null)
         if (!deferHistory) publishCompletedHistory()
@@ -163,7 +163,7 @@ class AssistantUxFixtureActivity : ComponentActivity() {
 
     fun publishCompletedHistory() {
         val turn = requireNotNull(memory.completedTurn)
-        memory.history = memory.history.copy(conversation = memory.state.conversation, head = turn.id,
+        memory.history = memory.history.copy(conversation = memory.state.conversation, head = memory.state.selectedHead,
             turns = memory.history.turns + turn)
         memory.completedTurn = null
     }
@@ -178,11 +178,11 @@ class AssistantUxFixtureActivity : ComponentActivity() {
     fun seedHistory(count: Int = 16) {
         check(!memory.state.busy)
         val turns = (1..count).map { index ->
-            AssistantTurn(syntheticId(200 + index), "Synthetic prompt $index",
+            AssistantTurn(assistantIdKey(syntheticId(200 + index)), "Synthetic prompt $index",
                 "Synthetic answer $index. This fixture has no provider or private history.", false)
         }
         memory.history = AssistantHistoryState(conversation = memory.state.conversation,
-            head = turns.lastOrNull()?.id, turns = turns)
+            head = if (turns.isEmpty()) null else syntheticId(200 + count), turns = turns)
         memory.state = memory.state.copy(selectedHead = memory.history.head)
     }
 
@@ -190,23 +190,23 @@ class AssistantUxFixtureActivity : ComponentActivity() {
         check(!memory.state.busy)
         val answer = (1..40).joinToString("\n\n") { "Synthetic long paragraph $it for reading clearance and scrolling." } +
             "\nSynthetic long answer end."
-        val turn = AssistantTurn(syntheticId(301), "Synthetic long answer question", answer, false)
-        memory.history = AssistantHistoryState(conversation = memory.state.conversation, head = turn.id, turns = listOf(turn))
-        memory.state = memory.state.copy(selectedHead = turn.id)
+        val turn = AssistantTurn(assistantIdKey(syntheticId(301)), "Synthetic long answer question", answer, false)
+        memory.history = AssistantHistoryState(conversation = memory.state.conversation, head = syntheticId(301), turns = listOf(turn))
+        memory.state = memory.state.copy(selectedHead = syntheticId(301))
     }
 
     /** Synthetic history projection controls: no native paging, store or provider. */
     fun seedReadingAnchorHistory() {
         check(!memory.state.busy && !memory.voice.active)
-        val turn = AssistantTurn(syntheticId(601), ANCHOR_PROMPT, ANCHOR_ANSWER, false)
-        memory.history = AssistantHistoryState(conversation = memory.state.conversation, head = turn.id,
+        val turn = AssistantTurn(assistantIdKey(syntheticId(601)), ANCHOR_PROMPT, ANCHOR_ANSWER, false)
+        memory.history = AssistantHistoryState(conversation = memory.state.conversation, head = syntheticId(601),
             turns = listOf(turn), olderBefore = "synthetic-older-cursor")
-        memory.state = memory.state.copy(selectedHead = turn.id)
+        memory.state = memory.state.copy(selectedHead = syntheticId(601))
     }
 
     fun completeOlderHistory() {
         check(memory.history.loading && memory.olderRequests > 0)
-        val older = AssistantTurn(syntheticId(600), "Synthetic preceding prompt", "Synthetic preceding answer", false)
+        val older = AssistantTurn(assistantIdKey(syntheticId(600)), "Synthetic preceding prompt", "Synthetic preceding answer", false)
         memory.history = memory.history.copy(turns = listOf(older) + memory.history.turns, loading = false)
     }
 

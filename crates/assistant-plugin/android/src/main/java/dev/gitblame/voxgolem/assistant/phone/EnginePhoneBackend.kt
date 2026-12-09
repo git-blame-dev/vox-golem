@@ -1,10 +1,10 @@
 package dev.gitblame.voxgolem.assistant.phone
 
 import android.content.Context
+import dev.gitblame.voxgolem.assistant.runtime.AssistantRequestResult
 import dev.gitblame.voxgolem.assistant.runtime.AssistantRuntime
 import dev.gitblame.voxgolem.assistant.runtime.AssistantEngine
 import dev.gitblame.voxgolem.assistant.runtime.AssistantState
-import dev.gitblame.voxgolem.assistant.runtime.committedVoiceInputContext
 import dev.gitblame.voxgolem.assistant.runtime.ProviderAuthReason
 import dev.gitblame.voxgolem.assistant.replication.AssistantReplication
 import dev.gitblame.voxgolem.assistant.replication.PeerPairingState
@@ -274,17 +274,10 @@ class EnginePhoneBackend internal constructor(
             ProviderAuthReason.FORBIDDEN -> providerFailure("forbidden").boundedMessage
             else -> providerFailure("auth_unavailable").boundedMessage
         }
-        val routing = mutableMapOf<String, String>()
-        selectedContext?.getJSONArray("turns")?.let { turns ->
-            for (index in 0 until turns.length()) {
-                val id = turns.getJSONObject(index).getJSONObject("operation").getJSONObject("body").getJSONObject("request")
-                val key = PhoneSnapshotEncoder.wireId(id)
-                val token = synchronized(admission) { requestTokens[key] }
-                    ?: engine.clientTokenForDurableRequest(id.getString("replica"), id.getString("sequence"))
-                token?.let { routing[key] = it }
-            }
-        }
-        val encoded = PhoneSnapshotEncoder.encode(state, selectedContext, preferencesFor(state), routing,
+        val encoded = PhoneSnapshotEncoder.encode(state, selectedContext, preferencesFor(state),
+            clientRequestId = { durableId ->
+                synchronized(admission) { requestTokens[durableId] } ?: engine.clientTokenForDurableRequest(durableId)
+            },
             providerAvailable = ready, providerReason = reason, optionalProviders = AssistantRuntime.optionalProviderReadiness())
         val speech = speechStatus
         if (speech?.optBoolean("ttsAvailable") == true) {
@@ -360,13 +353,13 @@ class EnginePhoneBackend internal constructor(
             try {
                 when (result.status) {
                     "complete" -> {
-                        val record = JSONObject(result.recordJson ?: error("Missing saved record"))
+                        val reply = requireSavedReply(result)
                         val requestId = result.providerRequestId ?: error("Missing durable request ID")
                         synchronized(admission) {
                             while (requestTokens.size >= 256) requestTokens.remove(requestTokens.keys.first())
                             requestTokens[requestId] = result.clientRequestToken
                         }
-                        val turn = PhoneSnapshotEncoder.turn(record, mapOf(requestId to result.clientRequestToken))
+                        val turn = reply.turn.put("request_id", result.clientRequestToken)
                         val refused = turn.getJSONObject("answer").getJSONObject("content").getString("kind") == "refusal"
                         val outcome = JSONObject().put("kind", if (refused) "refused" else "completed")
                             .put("save_disposition", "saved").put("turn", turn)
@@ -374,7 +367,7 @@ class EnginePhoneBackend internal constructor(
                             outcome.put("first_text_ms", result.firstTextMs)
                             outcome.put("completed_ms", result.completedMs)
                         }
-                        if (owner != null) committedVoiceInputContext(record).let { committed ->
+                        if (owner != null) reply.owner.let { committed ->
                             outcome.put("voiceContext", JSONObject().put("conversation", committed.conversation)
                                 .put("selectedHead", committed.selectedHead))
                         }
@@ -441,6 +434,9 @@ class EnginePhoneBackend internal constructor(
     companion object {
         internal fun newConversationDraft(arguments: JSONObject): String =
             if (arguments.isNull("draft")) "" else arguments.optString("draft", "")
+
+        internal fun requireSavedReply(result: AssistantRequestResult) =
+            result.committedReply ?: throw providerFailure("saved_local_state_failed")
 
         fun providerFailure(code: String?): AssistantPhoneFailure = when (code) {
             "busy" -> AssistantPhoneFailure("busy", "A request is already active")

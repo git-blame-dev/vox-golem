@@ -209,21 +209,20 @@ class AssistantPresentationTest {
     private val conversation = "{\"replica\":\"synthetic-chat\",\"sequence\":\"1\"}"
     private val ready = AssistantState(conversation = conversation, foreground = true, draft = "Synthetic draft")
 
-    @Test fun streamingHeaderDisplaysSuppliedProviderMillisecondsWithoutWaitingForTextOrVisibility() {
-        val stream = ready.copy(busy = true, providerRequestId = "synthetic-request:1", firstTextMs = 123L,
-            provisional = "")
-        assertEquals("Assistant · 123 ms · not saved yet", assistantStreamingReplyLabel(stream))
-        assertEquals("Assistant · 123 ms · not saved yet",
-            assistantStreamingReplyLabel(stream.copy(provisional = "Synthetic streamed answer")))
-        assertEquals("Assistant · 0 ms · not saved yet", assistantStreamingReplyLabel(stream.copy(firstTextMs = 0L)))
+    @Test fun streamingHeaderDisplaysTimingOnlyAfterTextAndMetricAreAvailable() {
+        val stream = AssistantProjectedReply("synthetic-request:1", "Synthetic streamed answer", 123L)
+        assertEquals("Assistant · 123 ms", assistantStreamingReplyLabel(stream))
+        assertEquals("Assistant", assistantStreamingReplyLabel(stream.copy(text = "")))
+        assertEquals("Assistant", assistantStreamingReplyLabel(stream.copy(firstTextMs = null)))
+        assertEquals("Assistant · 0 ms", assistantStreamingReplyLabel(stream.copy(firstTextMs = 0L)))
     }
 
     @Test fun replyHeadersUseRoundedSecondsAtOneSecondWithoutChangingRequestMetrics() {
-        val stream = ready.copy(busy = true, providerRequestId = "synthetic-request:1", firstTextMs = 999L)
-        assertEquals("Assistant · 999 ms · not saved yet", assistantStreamingReplyLabel(stream))
-        assertEquals("Assistant · 1 s · not saved yet", assistantStreamingReplyLabel(stream.copy(firstTextMs = 1000L)))
-        assertEquals("Assistant · 1.3 s · not saved yet", assistantStreamingReplyLabel(stream.copy(firstTextMs = 1300L)))
-        assertEquals("Assistant · 1.24 s · not saved yet", assistantStreamingReplyLabel(stream.copy(firstTextMs = 1235L)))
+        val stream = AssistantProjectedReply("synthetic-request:1", "Synthetic answer", 999L)
+        assertEquals("Assistant · 999 ms", assistantStreamingReplyLabel(stream))
+        assertEquals("Assistant · 1 s", assistantStreamingReplyLabel(stream.copy(firstTextMs = 1000L)))
+        assertEquals("Assistant · 1.3 s", assistantStreamingReplyLabel(stream.copy(firstTextMs = 1300L)))
+        assertEquals("Assistant · 1.24 s", assistantStreamingReplyLabel(stream.copy(firstTextMs = 1235L)))
         assertEquals(999L, stream.firstTextMs)
     }
 
@@ -239,19 +238,19 @@ class AssistantPresentationTest {
     @Test fun streamingHeaderUsesOnlyTheCurrentRequestAndPrefersItsFrozenMetric() {
         val recorded = mapOf("synthetic-request:1" to 123L)
         val lookup: (String?) -> Long? = { recorded[it] }
-        val stream = ready.copy(busy = true, providerRequestId = "synthetic-request:1", firstTextMs = 456L)
-        assertEquals("Assistant · 123 ms · not saved yet", assistantStreamingReplyLabel(stream, lookup))
-        assertEquals("Assistant · not saved yet",
-            assistantStreamingReplyLabel(stream.copy(providerRequestId = "synthetic-request:2", firstTextMs = null), lookup))
-        assertEquals("Assistant · not saved yet",
-            assistantStreamingReplyLabel(stream.copy(providerRequestId = null), lookup))
-        assertEquals("Assistant · not saved yet", assistantStreamingReplyLabel(stream.copy(firstTextMs = -1L)))
+        val stream = AssistantProjectedReply("synthetic-request:1", "Synthetic answer", 456L)
+        assertEquals("Assistant · 123 ms", assistantStreamingReplyLabel(stream, lookup))
+        assertEquals("Assistant",
+            assistantStreamingReplyLabel(stream.copy(requestKey = "synthetic-request:2", firstTextMs = null), lookup))
+        assertEquals("Assistant",
+            assistantStreamingReplyLabel(stream.copy(requestKey = null), lookup))
+        assertEquals("Assistant", assistantStreamingReplyLabel(stream.copy(firstTextMs = -1L)))
     }
 
     @Test fun completedHeadersJoinByRequestNotTurnIdAndKeepDeclinedAndUnknownLabels() {
         val request = "synthetic-request:1"
         val completed = turn("31").copy(requestKey = request)
-        val recorded = mapOf(request to 123L, assistantIdKey(completed.id) to 999L)
+        val recorded = mapOf(request to 123L, completed.id to 999L)
         val lookup: (String?) -> Long? = { recorded[it] }
         assertEquals("Assistant · 123 ms", assistantCompletedReplyLabel(completed, lookup))
         assertEquals("Assistant · 123 ms · declined", assistantCompletedReplyLabel(completed.copy(refusal = true), lookup))
@@ -478,8 +477,8 @@ class AssistantPresentationTest {
     @Test fun streamingTextGrowthReusesKeysForStructurallyEqualHistoryAndTheSameRequest() {
         val presentation = AssistantHistoryPresentation()
         val saved = turn("30")
-        val history = AssistantHistoryState(conversation, saved.id, listOf(saved))
-        val busy = ready.copy(selectedHead = saved.id, busy = true, clientRequestToken = "synthetic-client:1",
+        val history = AssistantHistoryState(conversation, saved.nativeId, listOf(saved))
+        val busy = ready.copy(selectedHead = saved.nativeId, busy = true, clientRequestToken = "synthetic-client:1",
             providerRequestId = "synthetic-provider:1", provisional = "Synthetic first chunk")
         val first = presentation.update(busy, history, true, null)
         val grown = presentation.update(busy.copy(provisional = "Synthetic first chunk with more text"),
@@ -491,14 +490,14 @@ class AssistantPresentationTest {
     @Test fun projectedRequestAndHistoryContentChangesInvalidateMemoizedCollisionKeys() {
         val presentation = AssistantHistoryPresentation()
         val saved = turn("30").copy(requestKey = "synthetic-shared:1")
-        val history = AssistantHistoryState(conversation, saved.id, listOf(saved))
-        val busy = ready.copy(selectedHead = saved.id, busy = true, clientRequestToken = "synthetic-client:1",
+        val history = AssistantHistoryState(conversation, saved.nativeId, listOf(saved))
+        val busy = ready.copy(selectedHead = saved.nativeId, busy = true, clientRequestToken = "synthetic-client:1",
             providerRequestId = "synthetic-other:1", provisional = "Synthetic stream")
         val first = presentation.update(busy, history, true, null).itemKeys
         assertEquals(assistantAnswerItemKey("synthetic-shared:1"), first.answer(saved))
         val collided = presentation.update(busy.copy(providerRequestId = "synthetic-shared:1"), history, true, null).itemKeys
         assertNotSame(first, collided)
-        assertEquals("answer:${assistantIdKey(saved.id)}", collided.answer(saved))
+        assertEquals("answer:${saved.id}", collided.answer(saved))
         assertEquals(2, collided.index(collided.answer(saved)))
         val changed = presentation.update(busy.copy(providerRequestId = "synthetic-shared:1"),
             history.copy(turns = listOf(saved.copy(answer = "Synthetic changed canonical content"))), true, null).itemKeys
@@ -510,15 +509,15 @@ class AssistantPresentationTest {
         val presentation = AssistantHistoryPresentation()
         val saved = turn("30").copy(requestKey = "synthetic-shared:1")
         val turns = mutableListOf(saved)
-        val history = AssistantHistoryState(conversation, saved.id, turns)
-        val selected = ready.copy(selectedHead = saved.id)
+        val history = AssistantHistoryState(conversation, saved.nativeId, turns)
+        val selected = ready.copy(selectedHead = saved.nativeId)
         val first = presentation.update(selected, history, false, null).itemKeys
-        val imported = saved.copy(id = turnId("31"))
+        val imported = saved.copy(id = "synthetic-turn:31")
         turns += imported
         val changed = presentation.update(selected, history, false, null).itemKeys
         assertNotSame(first, changed)
         assertEquals(assistantAnswerItemKey("synthetic-shared:1"), first.answer(saved))
-        assertEquals("answer:${assistantIdKey(saved.id)}", changed.answer(saved))
+        assertEquals("answer:${saved.id}", changed.answer(saved))
         assertEquals(2, changed.index(changed.answer(saved)))
         assertEquals(4, changed.index(changed.answer(imported)))
     }
@@ -813,9 +812,9 @@ class AssistantPresentationTest {
     }
 
     @Test fun prependingPagesRestoresTheExactPromptOrAnswerAnchorNotTheOlderButton() {
-        val current = AssistantTurn(conversation, "Synthetic question", "Synthetic answer", false)
-        val older = AssistantTurn("{\"replica\":\"synthetic-older\",\"sequence\":\"9\"}", "Synthetic earlier question", "Synthetic earlier answer", false)
-        val anchor = "answer:${assistantIdKey(current.id)}"
+        val current = AssistantTurn(assistantIdKey(conversation), "Synthetic question", "Synthetic answer", false)
+        val older = AssistantTurn("synthetic-older:9", "Synthetic earlier question", "Synthetic earlier answer", false)
+        val anchor = "answer:${current.id}"
         assertEquals(2, assistantTurnItemIndex(listOf(current), anchor))
         assertEquals(4, assistantTurnItemIndex(listOf(older, current), anchor))
         assertNull(assistantTurnItemIndex(listOf(older, current), "older"))
@@ -826,14 +825,14 @@ class AssistantPresentationTest {
         val shared = "synthetic-import-request:51"
         val uniqueRequest = "synthetic-import-request:52"
         val repeated = turn("7").copy(prompt = "Synthetic repeated prompt", answer = "Synthetic repeated answer", requestKey = shared)
-        val imported = repeated.copy(id = turnId("30"))
-        val unique = repeated.copy(id = turnId("31"), requestKey = uniqueRequest)
-        val legacy = repeated.copy(id = turnId("32"), requestKey = null)
+        val imported = repeated.copy(id = "synthetic-turn:30")
+        val unique = repeated.copy(id = "synthetic-turn:31", requestKey = uniqueRequest)
+        val legacy = repeated.copy(id = "synthetic-turn:32", requestKey = null)
         val turns = listOf(repeated, imported, unique, legacy)
         val keys = AssistantTurnItemKeys(turns)
         assertEquals(8, keys.rowKeys.size)
-        assertEquals("prompt:${assistantIdKey(repeated.id)}", keys.prompt(repeated))
-        assertEquals("answer:${assistantIdKey(imported.id)}", keys.answer(imported))
+        assertEquals("prompt:${repeated.id}", keys.prompt(repeated))
+        assertEquals("answer:${imported.id}", keys.answer(imported))
         assertEquals(assistantPromptItemKey(uniqueRequest), keys.prompt(unique))
         assertEquals(assistantAnswerItemKey(uniqueRequest), keys.answer(unique))
         assertEquals(assistantPromptItemKey(legacy), keys.prompt(legacy))
@@ -841,7 +840,7 @@ class AssistantPresentationTest {
         assertEquals(2, keys.index(keys.answer(repeated)))
         assertEquals(4, keys.index(keys.answer(imported)))
         assertNull("An ambiguous request is not an anchor for an arbitrary first turn", keys.index(assistantAnswerItemKey(shared)))
-        val advanced = ready.copy(selectedHead = legacy.id)
+        val advanced = ready.copy(selectedHead = legacy.nativeId)
         val shown = AssistantHistoryPresentation().update(advanced,
             AssistantHistoryState(conversation, advanced.selectedHead, turns), false, null)
         assertEquals("Key disambiguation never collapses or reorders durable turns", turns, shown.turns)
@@ -852,9 +851,9 @@ class AssistantPresentationTest {
         val current = turn("30").copy(requestKey = "synthetic-import-request:51")
         val before = AssistantTurnItemKeys(listOf(current))
         val anchor = before.anchorKey(before.answer(current))
-        val older = current.copy(id = turnId("7"))
+        val older = current.copy(id = "synthetic-turn:7")
         val after = AssistantTurnItemKeys(listOf(older, current))
-        assertEquals("answer:${assistantIdKey(current.id)}", anchor)
+        assertEquals("answer:${current.id}", anchor)
         assertEquals(4, after.index(anchor))
         assertEquals(after.answer(current), anchor)
         assertEquals(4, assistantTurnItemIndex(listOf(older, current), anchor))
@@ -863,8 +862,8 @@ class AssistantPresentationTest {
     @Test fun importedSameRequestCannotHideALiveReplyAndOnlyItsOwnSettledTurnRetiresTheProjection() {
         val shared = "synthetic-import-request:51"
         val imported = turn("30").copy(requestKey = shared)
-        val first = ready.copy(selectedHead = imported.id)
-        val history = AssistantHistoryState(conversation, imported.id, listOf(imported))
+        val first = ready.copy(selectedHead = imported.nativeId)
+        val history = AssistantHistoryState(conversation, imported.nativeId, listOf(imported))
         val presentation = AssistantHistoryPresentation()
         val prompts = AssistantPromptPresentation()
         presentation.update(first, history, false, null)
@@ -884,7 +883,7 @@ class AssistantPresentationTest {
         presentation.update(busy, history, false, null)
         val committed = busy.copy(busy = false, draft = "", provisional = "", selectedHead = turnId("31"))
         presentation.update(committed, history, false, liveReply.key to 17)
-        val incomplete = history.copy(head = committed.selectedHead, turns = listOf(imported.copy(id = turnId("7")), imported))
+        val incomplete = history.copy(head = committed.selectedHead, turns = listOf(imported.copy(id = "synthetic-turn:7"), imported))
         val notHandedOff = presentation.update(committed, incomplete, false, null)
         assertNotNull("Matching imported requests are not the witnessed committed operation", notHandedOff.reply)
         assertNull(notHandedOff.retiredPromptKey)
@@ -903,8 +902,8 @@ class AssistantPresentationTest {
     @Test fun aStreamingAnchorResolvesToItsExactCommittedTurnWhenCanonicalRequestsCollide() {
         val shared = "synthetic-import-request:51"
         val imported = turn("30").copy(requestKey = shared)
-        val first = ready.copy(selectedHead = imported.id)
-        val history = AssistantHistoryState(conversation, imported.id, listOf(imported))
+        val first = ready.copy(selectedHead = imported.nativeId)
+        val history = AssistantHistoryState(conversation, imported.nativeId, listOf(imported))
         val presentation = AssistantHistoryPresentation()
         presentation.update(first, history, false, null)
         val busy = first.copy(busy = true, clientRequestToken = "synthetic-live-token", providerRequestId = shared,
@@ -913,8 +912,8 @@ class AssistantPresentationTest {
         val committed = busy.copy(busy = false, draft = "", provisional = "", selectedHead = turnId("31"))
         presentation.update(committed, history, false, stream.key to 17)
         val saved = turn("31").copy(requestKey = shared)
-        val handedOff = presentation.update(committed, history.copy(head = saved.id, turns = listOf(imported, saved)), false, null)
-        assertEquals("answer:${assistantIdKey(saved.id)}", handedOff.itemKeys.answer(saved))
+        val handedOff = presentation.update(committed, history.copy(head = saved.nativeId, turns = listOf(imported, saved)), false, null)
+        assertEquals("answer:${saved.id}", handedOff.itemKeys.answer(saved))
         assertEquals(4, handedOff.scroll?.index)
         assertEquals(17, handedOff.scroll?.offset)
         assertEquals(false, handedOff.scroll?.fallbackToLatest)
@@ -1126,7 +1125,7 @@ class AssistantPresentationTest {
         assertEquals("Repeated idle redraws while history is pending cannot erase the reply", waiting.reply,
             presentation.update(committed, history.copy(loading = true), false, null).reply)
         assertEquals(listOf(prompt), prompts.project(committed, AssistantVoiceState(), history))
-        val saved = AssistantTurn(turnId("31"), first.draft, "Synthetic canonical final answer", false, busy.providerRequestId)
+        val saved = AssistantTurn("synthetic-turn:31", first.draft, "Synthetic canonical final answer", false, busy.providerRequestId)
         val canonical = history.copy(head = committed.selectedHead, turns = history.turns + saved)
         val handedOff = presentation.update(committed, canonical, false, null)
         assertTrue(handedOff.ready)
@@ -1150,7 +1149,7 @@ class AssistantPresentationTest {
             providerRequestId = "synthetic-request:51", provisional = "Synthetic repeated answer")
         presentation.update(busy, history, true, null)
         val committed = busy.copy(busy = false, draft = "", provisional = "", selectedHead = turnId("31"))
-        val wrongRequest = AssistantTurn(turnId("31"), first.draft, busy.provisional, false, "synthetic-request:52")
+        val wrongRequest = AssistantTurn("synthetic-turn:31", first.draft, busy.provisional, false, "synthetic-request:52")
         assertNotNull(presentation.update(committed, history.copy(head = committed.selectedHead,
             turns = history.turns + wrongRequest), true, null).reply)
         val matching = wrongRequest.copy(requestKey = busy.providerRequestId)
@@ -1170,7 +1169,7 @@ class AssistantPresentationTest {
         val stream = presentation.update(busy, history, false, null).reply!!
         val committed = busy.copy(busy = false, draft = "", provisional = "", selectedHead = turnId("31"))
         presentation.update(committed, history, false, stream.key to 17)
-        val saved = AssistantTurn(turnId("31"), first.draft, busy.provisional, false, busy.providerRequestId)
+        val saved = AssistantTurn("synthetic-turn:31", first.draft, busy.provisional, false, busy.providerRequestId)
         val handedOff = presentation.update(committed, history.copy(head = committed.selectedHead,
             turns = history.turns + saved), false, null)
         assertEquals(4, handedOff.scroll?.index)
@@ -1261,7 +1260,7 @@ class AssistantPresentationTest {
         assertEquals("Pending prompt survives native settlement while history catches up", finalText,
             presentation.update(settled, final, history.copy(loading = true)))
         val canonical = history.copy(head = settled.selectedHead,
-            turns = history.turns + AssistantTurn(turnId("31"), finalText, "Synthetic answer", false))
+            turns = history.turns + AssistantTurn("synthetic-turn:31", finalText, "Synthetic answer", false))
         assertNull("Canonical turn replaces, rather than duplicates, the pending prompt",
             presentation.update(settled, final, canonical))
         assertNull("Late FINAL from the prior utterance cannot resurrect the sent prompt",
@@ -1273,7 +1272,7 @@ class AssistantPresentationTest {
         val text = "Synthetic repeated question"
         val initial = ready.copy(draft = text, selectedHead = turnId("30"))
         val history = AssistantHistoryState(conversation, initial.selectedHead,
-            listOf(AssistantTurn(turnId("30"), text, "Synthetic previous answer", false)))
+            listOf(AssistantTurn("synthetic-turn:30", text, "Synthetic previous answer", false)))
         assertEquals(text, presentation.update(initial, AssistantVoiceState(), history))
         val busy = initial.copy(busy = true, clientRequestToken = "synthetic-retry-1")
         assertEquals(text, presentation.update(busy, AssistantVoiceState(), history))
@@ -1300,7 +1299,7 @@ class AssistantPresentationTest {
         val presentation = AssistantPromptPresentation()
         val initial = ready.copy(selectedHead = turnId("30"))
         val history = AssistantHistoryState(conversation, initial.selectedHead,
-            listOf(AssistantTurn(turnId("30"), initial.draft, "Synthetic prior answer", false)))
+            listOf(AssistantTurn("synthetic-turn:30", initial.draft, "Synthetic prior answer", false)))
         val busy = initial.copy(busy = true, clientRequestToken = "synthetic-request-3")
         assertEquals(initial.draft, presentation.update(busy, AssistantVoiceState(), history))
         val settled = busy.copy(busy = false, draft = "", selectedHead = turnId("31"))
@@ -1458,13 +1457,13 @@ class AssistantPresentationTest {
         return prompts.singleOrNull()?.text
     }
 
+    private val AssistantTurn.nativeId: String get() = JSONObject().put("replica", id.substringBefore(':'))
+        .put("sequence", id.substringAfter(':')).toString()
     private fun turnId(sequence: String) = "{\"replica\":\"synthetic-turn\",\"sequence\":\"$sequence\"}"
-    private fun turn(sequence: String) = AssistantTurn(turnId(sequence), "Synthetic question $sequence", "Synthetic answer $sequence", false)
+    private fun turn(sequence: String) = AssistantTurn("synthetic-turn:${sequence}", "Synthetic question $sequence", "Synthetic answer $sequence", false)
     private fun page(state: AssistantState, sequences: List<String>) = JSONObject()
         .put("revision", "0").put("conversation", JSONObject(conversation)).put("head", JSONObject(state.selectedHead!!))
         .put("older_before", JSONObject.NULL).put("turns", JSONArray(sequences.map { sequence ->
-            JSONObject().put("operation", JSONObject().put("id", JSONObject(turnId(sequence)))
-                .put("body", JSONObject().put("kind", "turn_completed").put("conversation", JSONObject(conversation))
-                    .put("prompt", "Synthetic question $sequence").put("answer", JSONObject().put("kind", "text").put("text", "Synthetic answer $sequence"))))
+            projectedTestTurn(conversation, turnId(sequence), "Synthetic question $sequence", "Synthetic answer $sequence")
         })).toString()
 }

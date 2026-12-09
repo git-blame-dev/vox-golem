@@ -15,6 +15,13 @@ class PhoneIdentityTest {
             catch (failure: AssistantPhoneFailure) { assertEquals("invalid_input", failure.code) }
         }
     }
+    @Test fun successfulCommitWithoutDisplayDataReportsThatTheResponseWasSaved() {
+        val terminal = dev.gitblame.voxgolem.assistant.runtime.AssistantRequestResult(
+            clientRequestToken = "synthetic", status = "complete", code = "saved_local_state_failed")
+        val failure = assertThrows(AssistantPhoneFailure::class.java) { EnginePhoneBackend.requireSavedReply(terminal) }
+        assertTrue(failure.boundedMessage.startsWith("Response was saved"))
+    }
+
     @Test fun authExpiryAndModelForbiddenHaveDistinctSafeMessages() {
         val expired = EnginePhoneBackend.providerFailure("auth_expired")
         val forbidden = EnginePhoneBackend.providerFailure("forbidden")

@@ -165,7 +165,7 @@ class AssistantEngine @JvmOverloads internal constructor(
                 fastMode = policy.fastMode)
             loadDraft()
             startupTiming?.mark(Stage.DRAFT_LOADED)
-            val prepared = refreshProjection(if (preparePhoneContext) AssistantProjectionRead.Context() else null)
+            val prepared = refreshProjection(if (preparePhoneContext) AssistantProjectionRead.Display else null)
             if (preparePhoneContext) startupContext = StartupContext(prepared?.toString(),
                 JSONObject(state.viewJson).getString("revision"), state.conversation, state.selectedHead)
             if (state.model !in AssistantModels.aliases) state = state.copy(error = "unsupported_model")
@@ -197,8 +197,8 @@ class AssistantEngine @JvmOverloads internal constructor(
             JSONObject(resultState.viewJson).getString("revision") == revision &&
             context.getString("revision") == revision &&
             sameId(conversation, context.getJSONObject("conversation")) &&
-            (if (head == null) context.isNull("parent") else
-                !context.isNull("parent") && sameId(head, context.getJSONObject("parent"))) &&
+            (if (head == null) context.isNull("head") else
+                !context.isNull("head") && sameId(head, context.getJSONObject("head"))) &&
             store.projectionStillCurrent(revision, resultState.conversation, resultState.selectedHead)
     } catch (_: RuntimeException) { false }
 
@@ -265,7 +265,7 @@ class AssistantEngine @JvmOverloads internal constructor(
     fun refresh(onSettled: (AssistantState) -> Unit) = dispatch(onSettled) { refreshProjection() }
 
     /** A bounded process-local correlation hint, not history or replicated identity authority. */
-    fun clientTokenForDurableRequest(replica: String, sequence: String): String? = durableTokens["$replica:$sequence"]
+    fun clientTokenForDurableRequest(requestId: String): String? = durableTokens[requestId]
 
     fun selectedContext(onSettled: (String?, AssistantState) -> Unit) {
         var context: String? = null
@@ -276,14 +276,14 @@ class AssistantEngine @JvmOverloads internal constructor(
                 store.projectionStillCurrent(prepared.revision, prepared.conversation, prepared.head)) {
                 state = state.copy(credential = credentials?.status())
                 prepared.json
-            } else refreshProjection(AssistantProjectionRead.Context())?.toString()
+            } else refreshProjection(AssistantProjectionRead.Display)?.toString()
         }
     }
 
-    override fun history(before: String?, onSettled: (String?, AssistantState) -> Unit) {
+    override fun history(before: String?, display: Boolean, onSettled: (String?, AssistantState) -> Unit) {
         var page: String? = null
         dispatch({ onSettled(page, it) }) {
-            page = refreshProjection(AssistantProjectionRead.History(before))?.toString()
+            page = refreshProjection(AssistantProjectionRead.History(before, display))?.toString()
         }
     }
 
@@ -831,7 +831,7 @@ class AssistantEngine @JvmOverloads internal constructor(
         if (active !== turn || turn.epoch != epoch.get()) return
         turn.ticket.timing.mark(Stage.SETTLEMENT_STARTED)
         var saved = false
-        var savedRecord: String? = null
+        var savedReply: AssistantCommittedReply? = null
         var outcomeFirstText: Long? = null
         var outcomeCompleted: Long? = null
         var terminalContextJson: String? = null
@@ -860,23 +860,25 @@ class AssistantEngine @JvmOverloads internal constructor(
                     val provenance = JSONObject().put("requested_model", turn.model)
                         .put("returned_model", if (outcome.isNull("returnedModel")) JSONObject.NULL else outcome.getString("returnedModel"))
                         .put("policy_id", "voxgolem-assistant").put("policy_version", "1")
-                         .put("instruction_profile_id", "typed-custom-search").put("instruction_profile_version", "2")
-                      val toolOutcome = outcome.optJSONObject("toolOutcome").takeIf { turn.ticket.fileSaved.get() }
-                      val record = store.completeTurn(turn.request, turn.context, turn.prompt, answer, "instant", provenance,
-                          sources = sources, toolOutcome = toolOutcome) { transaction ->
-                          turn.ticket.timing.mark(Stage.COMMIT_LOCK_REQUESTED)
-                          synchronized(admission) {
-                              turn.ticket.timing.mark(Stage.COMMIT_LOCK_ACQUIRED)
-                             check(!turn.ticket.cancelled.get() && turn.epoch == epoch.get()) { "interrupted" }
-                             transaction()
-                         }
-                     }
-                     saved = true
-                     turn.ticket.timing.mark(Stage.DURABLE_COMMITTED)
-                     savedRecord = record.toString()
-                     state = state.copy(draft = "", interrupted = false, provisional = "")
-                    val head = record.getJSONObject("operation").getJSONObject("id")
-                    store.selectConversation(turn.context.getJSONObject("conversation"), head)
+                        .put("instruction_profile_id", "typed-custom-search").put("instruction_profile_version", "2")
+                    val toolOutcome = outcome.optJSONObject("toolOutcome").takeIf { turn.ticket.fileSaved.get() }
+                    val completed = store.completeTurn(turn.request, turn.context, turn.prompt, answer, "instant", provenance,
+                        sources = sources, toolOutcome = toolOutcome, projectForDisplay = true) { transaction ->
+                        turn.ticket.timing.mark(Stage.COMMIT_LOCK_REQUESTED)
+                        synchronized(admission) {
+                            turn.ticket.timing.mark(Stage.COMMIT_LOCK_ACQUIRED)
+                            check(!turn.ticket.cancelled.get() && turn.epoch == epoch.get()) { "interrupted" }
+                            transaction()
+                        }
+                    }
+                    saved = true
+                    turn.ticket.timing.mark(Stage.DURABLE_COMMITTED)
+                    state = state.copy(draft = "", interrupted = false, provisional = "")
+                    val head = completed.getJSONObject("head")
+                    val conversation = turn.context.getJSONObject("conversation")
+                    savedReply = AssistantCommittedReply(checkNotNull(completed.optJSONObject("turn")),
+                        VoiceInputContext(conversation.toString(), head.toString()))
+                    store.selectConversation(conversation, head)
                     turn.ticket.timing.mark(Stage.SELECTION_PERSISTED)
                     state = state.copy(selectedHead = head.toString(), error = null, provisional = "")
                 }
@@ -893,12 +895,12 @@ class AssistantEngine @JvmOverloads internal constructor(
             state = state.copy(busy = false, toolStatus = null)
              try {
                   terminalContextJson = refreshProjection(if (saved && turn.ticket.terminalContext)
-                      AssistantProjectionRead.Context() else null)?.toString()
+                      AssistantProjectionRead.Display else null)?.toString()
                  turn.ticket.timing.mark(Stage.SETTLEMENT_PROJECTED)
              } catch (_: RuntimeException) {
                  state = state.copy(error = if (saved) "saved_local_state_failed" else state.error ?: "not_saved")
              } finally {
-                 finish(turn.ticket, if (saved) "complete" else if (state.error == "interrupted") "cancelled" else "error", state.error, turn.id, savedRecord, if (saved) (outcomeFirstText ?: outcomeCompleted) else null, if (saved) outcomeCompleted else null,
+                 finish(turn.ticket, if (saved) "complete" else if (state.error == "interrupted") "cancelled" else "error", state.error, turn.id, savedReply, if (saved) (outcomeFirstText ?: outcomeCompleted) else null, if (saved) outcomeCompleted else null,
                      if (saved && state.error == null) terminalContextJson else null)
                 afterRetirement?.also { afterRetirement = null; it() }
             }
@@ -933,7 +935,7 @@ class AssistantEngine @JvmOverloads internal constructor(
         return valid
     }
 
-    private fun finish(ticket: Ticket, status: String, code: String?, providerId: String? = null, record: String? = null, firstTextMs: Long? = null, completedMs: Long? = null, terminalContextJson: String? = null) {
+    private fun finish(ticket: Ticket, status: String, code: String?, providerId: String? = null, reply: AssistantCommittedReply? = null, firstTextMs: Long? = null, completedMs: Long? = null, terminalContextJson: String? = null) {
         if (ticket.finished) return
         ticket.finished = true
         if (status != "complete") ticket.presentationKey?.let { presentationTimings.remove(it)?.finish(Stage.CANCELLED) }
@@ -948,7 +950,7 @@ class AssistantEngine @JvmOverloads internal constructor(
             status = status,
             code = code,
             revision = JSONObject(state.viewJson).optString("revision"),
-            recordJson = record,
+            committedReply = reply,
             firstTextMs = firstTextMs,
             completedMs = completedMs,
             terminalContextJson = terminalContextJson,

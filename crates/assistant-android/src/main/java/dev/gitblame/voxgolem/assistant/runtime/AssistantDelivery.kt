@@ -1,5 +1,10 @@
 package dev.gitblame.voxgolem.assistant.runtime
 
+import dev.gitblame.voxgolem.assistant.speech.VoiceInputContext
+import org.json.JSONObject
+
+data class AssistantCommittedReply(val turn: JSONObject, val owner: VoiceInputContext)
+
 data class AssistantDelta(val clientRequestToken: String, val providerRequestId: String, val sequence: Long, val text: String)
 data class AssistantToolStatus(val clientRequestToken: String, val providerRequestId: String, val sequence: Long, val status: String)
 data class AssistantDeliveryBoundary(val clientRequestToken: String, val providerRequestId: String, val lastDeltaSequence: Long, val outcomeJson: String)
@@ -23,7 +28,7 @@ data class AssistantRequestResult(
     val status: String,
     val code: String? = null,
     val revision: String? = null,
-    val recordJson: String? = null,
+    val committedReply: AssistantCommittedReply? = null,
     val firstTextMs: Long? = null,
     val completedMs: Long? = null,
     val terminalContextJson: String? = null,

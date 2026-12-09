@@ -486,9 +486,10 @@ class SyntheticKeyboardDraftFixtureTest {
         val operation = record.getJSONObject("operation")
         val body = operation.getJSONObject("body")
         val request = body.getJSONObject("request")
+        val durableRequestId = "${request.getString("replica")}:${request.getString("sequence")}"
         assertTrue("The native provider request ID must correlate with the durable request identity",
-            providerId.get() == "${request.getString("replica")}:${request.getString("sequence")}" && clientToken.get() != null &&
-                engine.clientTokenForDurableRequest(request.getString("replica"), request.getString("sequence")) == clientToken.get())
+            providerId.get() == durableRequestId && clientToken.get() != null &&
+                engine.clientTokenForDurableRequest(durableRequestId) == clientToken.get())
         assertTrue("The saved head and completion must identify the same new operation",
             sameId(operation.getJSONObject("id"), head) && !sameId(request, head))
         assertTrue("The stored completion must belong to the same synthetic conversation", sameId(body.getJSONObject("conversation"), conversation))

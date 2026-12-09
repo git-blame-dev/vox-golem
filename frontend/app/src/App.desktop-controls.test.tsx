@@ -387,7 +387,7 @@ describe('desktop change-triggered canonical model controls', () => {
     expect(authority.fieldRef('startupState').current).toMatchObject({ capabilities: expect.arrayContaining([expect.objectContaining({ id: 'deep', state: 'failed' })]) })
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    await act(async () => { container!.querySelector<HTMLButtonElement>('[aria-label="Copy unsaved response"]')!.click() })
+    await act(async () => { container!.querySelector<HTMLElement>('[title="Copy unsaved response"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
     expect(writeText).toHaveBeenCalledWith('Synthetic retained unsaved answer')
     await typeQuestion()
     expect(sendButton().disabled).toBe(true)

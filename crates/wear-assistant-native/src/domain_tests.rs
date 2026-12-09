@@ -197,10 +197,28 @@ fn projection_history_preserves_cursor_replay_and_reports_read_errors_with_the_f
             json!({"kind":"history","before":before,"max_turns":1,"max_text_bytes":2097152}),
         );
         assert_eq!(bundled["ok"], true, "{bundled}");
-        assert_eq!(
-            bundled["value"]["read"],
-            history(&snapshot, head.clone(), before, 1)
+        let raw = history(&snapshot, head.clone(), before.clone(), 1);
+        assert_eq!(bundled["value"]["read"], raw);
+
+        let displayed = projection(
+            &snapshot,
+            c.clone(),
+            head.clone(),
+            false,
+            json!({"kind":"history","display":true,"before":before,"max_turns":1,"max_text_bytes":2097152}),
         );
+        let mut expected = raw;
+        if expected["ok"] == true {
+            let turns = expected["value"]["turns"].as_array_mut().unwrap();
+            for value in turns {
+                let record = serde_json::from_value(value.take()).unwrap();
+                *value = serde_json::to_value(
+                    voxgolem_core::ipc::turn_from_record(&record, None).unwrap(),
+                )
+                .unwrap();
+            }
+        }
+        assert_eq!(displayed["value"]["read"], expected);
         assert_eq!(bundled["value"]["view"]["revision"], snapshot["revision"]);
     }
 }

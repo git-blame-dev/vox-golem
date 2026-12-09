@@ -6,7 +6,6 @@ import { isTranscriptMessage } from './types/chat'
 import { ChatBubble, MessageFooter } from './components/ChatBubble'
 import { AnswerStage } from './components/AnswerStage'
 import { duration } from './lib/duration'
-import { isCoreWhitespaceOnly } from './lib/wire'
 import { frontendTimingEnabled } from './lib/frontendTiming'
 import { turnObservationAttributes } from './turnObservation'
 
@@ -60,9 +59,8 @@ export function SessionTranscript({ session, staging, composerValue, textSize, n
       </section> : null}
       {visibleMessages.map((message) => <TranscriptRow key={message.id} message={message} onAnswerDomCommitted={onAnswerDomCommitted} />)}
       {unsavedResult === null ? null : <section aria-label="Unsaved answer">
-        <article className="message message--user"><p className="message__content">{unsavedResult.prompt}</p></article>
-        <AnswerStage compact answer={unsavedResult.answer.text} stages={[{ stage: unsavedResult.finalStage, status: 'completed' }]} contentKind={unsavedResult.answer.kind} sources={unsavedResult.sources} className="message message--assistant"
-          footer={<MessageFooter role="assistant" text={unsavedResult.answer.text} canCopy={!isCoreWhitespaceOnly(unsavedResult.answer.text)} timingLabel={null} copyLabel="Copy unsaved response" sources={unsavedResult.sources} />} />
+        <ChatBubble message={{ id: unsavedResult.requestId, role: "user", content: unsavedResult.prompt }} />
+        <AnswerStage compact answer={unsavedResult.answer.text} stages={[{ stage: unsavedResult.finalStage, status: 'completed' }]} contentKind={unsavedResult.answer.kind} sources={unsavedResult.sources} className="message message--assistant" copyLabel="Copy unsaved response" />
         <div role="status" aria-label="Answer not saved">Answer not saved. Copy this answer or use New Chat to discard it before continuing.</div>
         <button type="button" onClick={() => { void session.intents.resetSession() }}>New Chat and discard unsaved answer</button>
       </section>}
@@ -85,15 +83,8 @@ const TranscriptRow = memo(function TranscriptRow({ message, onAnswerDomCommitte
   const timingLabel = timings === undefined
     ? null
     : duration(timings.firstTextMs)
-  const canCopy = message.content.trim().length > 0
   return <div className="conversation__answer" {...turnObservationAttributes(message)}>
-    <AnswerStage compact answer={message.content} {...(message.thinkingStatus === undefined ? {} : { thinkingStatus: message.thinkingStatus })} className="message message--assistant" {...(message.contentKind === undefined ? {} : { contentKind: message.contentKind })} {...message.answerStage} footer={<MessageFooter
-      role="assistant"
-      text={message.content}
-      canCopy={canCopy}
-      timingLabel={timingLabel}
-      {...(message.answerStage.sources === undefined ? {} : { sources: message.answerStage.sources })}
-    />} />
+    <AnswerStage compact answer={message.content} {...(message.thinkingStatus === undefined ? {} : { thinkingStatus: message.thinkingStatus })} className="message message--assistant" {...(message.contentKind === undefined ? {} : { contentKind: message.contentKind })} {...message.answerStage} copyLabel="Copy response" footer={<MessageFooter timingLabel={timingLabel} />} />
   </div>
 })
 

@@ -29,13 +29,14 @@ class CompactEdgeButtonTest {
         }
     }
 
-    @Test fun readingViewportExcludesActionAndGapAtEveryScrollPosition() {
+    @Test fun readingViewportClearsLoweredChatVisualAndReclaimsSpaceFromTouchTarget() {
         // Viewport clipping, unlike final-item padding, protects middle lines of long paragraphs.
         for (height in listOf(192f, 200f, 228f, 260f, 600f)) {
             val viewportBottom = height - CompactEdgeButtonDefaults.readingBottomInset(height.dp).value
-            val actionTop = height - CompactEdgeButtonDefaults.BottomInset.value - CompactEdgeButtonDefaults.Height.value
+            val actionTop = height - CompactEdgeButtonDefaults.BottomInset.value - CompactEdgeButtonDefaults.ChatVisualSize.value
             assertTrue("Reading overlaps action at ${height}dp", viewportBottom <= actionTop - 3f)
             assertTrue(viewportBottom > height / 2f)
+            if (height == 228f) assertTrue(viewportBottom > height - CompactEdgeButtonDefaults.ViewportExclusion.value)
         }
         val captureClearance = CompactEdgeButtonDefaults.ViewportExclusion.value
         assertTrue(captureClearance >= CompactEdgeButtonDefaults.Height.value + CompactEdgeButtonDefaults.BottomInset.value + 3f)

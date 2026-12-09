@@ -24,7 +24,7 @@ interface AssistantClient {
     fun selectConversation(id: String)
     fun selectHead(id: String)
     fun send()
-    fun history(before: String? = null, onSettled: (String?, AssistantState) -> Unit) { onSettled(null, snapshot()) }
+    fun history(before: String? = null, display: Boolean = false, onSettled: (String?, AssistantState) -> Unit) { onSettled(null, snapshot()) }
     fun conversationPage(expectedRevision: String, offset: Int, onSettled: (String?, AssistantState, String?) -> Unit) { onSettled(null, snapshot(), null) }
     fun headPage(expectedRevision: String, conversation: String, selectedHead: String?, offset: Int, onSettled: (String?, AssistantState, String?) -> Unit) { onSettled(null, snapshot(), null) }
 }

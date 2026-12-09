@@ -37,7 +37,7 @@ class SyntheticAssistantClient : AssistantClient {
         observers += observer; observer(state); return AutoCloseable { observers -= observer }
     }
     fun publish(value: AssistantState) { state = value; observers.toList().forEach { it(value) } }
-    override fun history(before: String?, onSettled: (String?, AssistantState) -> Unit) { resumeHistoryOrder += "history"; historyReads += before to onSettled }
+    override fun history(before: String?, display: Boolean, onSettled: (String?, AssistantState) -> Unit) { check(display); resumeHistoryOrder += "history"; historyReads += before to onSettled }
     override fun resume() { resumeHistoryOrder += "resume"; resumes++; state = state.copy(foreground = true) }
     override fun background() { backgrounds++ }
     override fun refresh() {}
@@ -677,7 +677,8 @@ class AssistantActivityTest {
             looper.idle()
             assertEquals(listOf("Synthetic coalesced prompt"), activity.pendingPrompts.map { it.text })
             if (!fresh) { activity.synthetic.historyReads.last().second(null, settled); looper.idle() }
-            val page = """{"revision":"0","conversation":$conversation,"head":$head,"older_before":null,"turns":[{"operation":{"id":$head,"body":{"kind":"turn_completed","conversation":$conversation,"prompt":"Synthetic coalesced prompt","answer":{"kind":"text","text":"Synthetic canonical answer"}}}}]}"""
+            val turn = projectedTestTurn(conversation, head, "Synthetic coalesced prompt", "Synthetic canonical answer")
+            val page = """{"revision":"0","conversation":$conversation,"head":$head,"older_before":null,"turns":[$turn]}"""
             activity.synthetic.historyReads.last().second(page, settled); looper.idle()
             assertTrue(activity.pendingPrompts.isEmpty())
             assertEquals(listOf("Synthetic coalesced prompt"), activity.historyState.turns.map { it.prompt })

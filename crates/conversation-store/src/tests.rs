@@ -1649,6 +1649,66 @@ fn idle_checkpoint_reports_busy_reader_instead_of_claiming_truncation_completed(
 }
 
 #[test]
+fn display_projection_respects_provider_window_and_only_returns_display_fields() {
+    let fixture = Fixture::new();
+    let mut store = fixture.open();
+    let conversation = store
+        .create_conversation("Synthetic display".into())
+        .unwrap()
+        .operation
+        .id;
+    let mut head = None;
+    let mut records = Vec::new();
+    for prompt in ["First", "Second", "Third"] {
+        let context = store
+            .context(conversation.clone(), head.clone(), 256 * 1024)
+            .unwrap();
+        let record = turn(&mut store, &context, prompt);
+        head = Some(record.operation.id.clone());
+        store
+            .import_records(vec![record.clone()], false, None)
+            .unwrap();
+        records.push(record);
+    }
+    let last_size = records[2].operation.context_bytes();
+    for (max_turns, max_text_bytes, expected) in [
+        (2, 256 * 1024, &records[1..]),
+        (3, last_size, &records[2..]),
+        (3, last_size - 1, &records[3..]),
+    ] {
+        let projection = store
+            .read(|core| {
+                gateway::project(
+                    core,
+                    gateway::ProjectionRequest {
+                        conversation: Some(conversation.clone()),
+                        selected_head: head.clone(),
+                        local_work_in_flight: false,
+                        read: Some(gateway::ProjectionRead::Display {
+                            max_turns,
+                            max_text_bytes,
+                        }),
+                    },
+                )
+            })
+            .unwrap();
+        let page = serde_json::to_value(projection.read.unwrap()).unwrap();
+        assert_eq!(page["ok"], true);
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|record| voxgolem_core::ipc::turn_from_record(record, None).unwrap())
+            .collect();
+        assert_eq!(
+            page["value"],
+            serde_json::json!({
+                "revision": projection.view.revision, "conversation": conversation, "head": head,
+                "turns": expected, "older_before": null
+            })
+        );
+    }
+}
+
+#[test]
 fn compact_projection_excludes_large_turn_bodies_and_preserves_bounded_previews_and_selected_pages()
 {
     let fixture = Fixture::new();

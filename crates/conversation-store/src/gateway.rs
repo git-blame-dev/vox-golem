@@ -187,13 +187,15 @@ struct HistoryCursor {
 }
 
 #[derive(Serialize)]
-pub struct HistoryPage {
+pub struct HistoryPage<T = Record> {
     pub revision: String,
     pub conversation: OperationId,
     pub head: Option<OperationId>,
-    pub turns: Vec<Record>,
+    pub turns: Vec<T>,
     pub older_before: Option<String>,
 }
+
+pub type DisplayHistoryPage = HistoryPage<voxgolem_core::ipc::Turn>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -207,11 +209,17 @@ pub struct ProjectionRequest {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProjectionRead {
+    Display {
+        max_turns: usize,
+        max_text_bytes: usize,
+    },
     Context {
         max_turns: usize,
         max_text_bytes: usize,
     },
     History {
+        #[serde(default)]
+        display: bool,
         before: Option<String>,
         max_turns: usize,
         max_text_bytes: usize,
@@ -221,6 +229,7 @@ pub enum ProjectionRead {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum ProjectionReadValue {
+    Display(DisplayHistoryPage),
     Context(crate::ProviderContext),
     History(HistoryPage),
 }
@@ -499,7 +508,11 @@ fn projection_with_view<V>(
     projection.continuation = Some(decision);
     if let Some(read) = request.read.filter(|_| !unresolved) {
         let result = match read {
-            ProjectionRead::Context {
+            ProjectionRead::Display {
+                max_turns,
+                max_text_bytes,
+            }
+            | ProjectionRead::Context {
                 max_turns,
                 max_text_bytes,
             } => store
@@ -510,23 +523,48 @@ fn projection_with_view<V>(
                     max_turns,
                     max_text_bytes,
                 })
-                .map(|selection| ProjectionReadValue::Context(crate::provider_context(selection))),
+                .and_then(|selection| {
+                    if matches!(read, ProjectionRead::Context { .. }) {
+                        return Ok(ProjectionReadValue::Context(crate::provider_context(
+                            selection,
+                        )));
+                    }
+                    let turns = selection
+                        .turns
+                        .iter()
+                        .map(|record| voxgolem_core::ipc::turn_from_record(record, None))
+                        .collect::<Result<_, _>>()?;
+                    Ok(ProjectionReadValue::Display(DisplayHistoryPage {
+                        revision: selection.revision,
+                        conversation: selection.conversation,
+                        head: selection.parent,
+                        turns,
+                        older_before: None,
+                    }))
+                }),
             ProjectionRead::History {
+                display,
                 before,
                 max_turns,
                 max_text_bytes,
-            } => history_page(
-                store,
-                HistoryRequest {
+            } => {
+                let request = HistoryRequest {
                     expected_revision: revision,
                     conversation,
                     selected_head: head,
                     before,
                     max_turns,
                     max_text_bytes,
-                },
-            )
-            .map(ProjectionReadValue::History),
+                };
+                if display {
+                    history_page_with(store, request, |record| {
+                        voxgolem_core::ipc::turn_from_record(record, None)
+                    })
+                    .map(ProjectionReadValue::Display)
+                } else {
+                    history_page(store, request).map(ProjectionReadValue::History)
+                }
+            }
         };
         // A cursor/read failure must not discard the fresh canonical selection projection.
         projection.read = Some(match result {
@@ -538,6 +576,14 @@ fn projection_with_view<V>(
 }
 
 pub fn history_page(store: &Store, request: HistoryRequest) -> Result<HistoryPage, DomainError> {
+    history_page_with(store, request, |record| Ok(record.clone()))
+}
+
+fn history_page_with<T>(
+    store: &Store,
+    request: HistoryRequest,
+    project: impl Fn(&Record) -> Result<T, DomainError>,
+) -> Result<HistoryPage<T>, DomainError> {
     if request.max_turns == 0
         || request.max_turns > MAX_HISTORY_TURNS
         || request.max_text_bytes == 0
@@ -598,6 +644,7 @@ pub fn history_page(store: &Store, request: HistoryRequest) -> Result<HistoryPag
     let mut turns = Vec::new();
     let mut bytes = 0;
     let mut has_older = false;
+    let mut oldest_id = None;
     for record in history {
         if turns.len() == request.max_turns {
             has_older = true;
@@ -612,7 +659,8 @@ pub fn history_page(store: &Store, request: HistoryRequest) -> Result<HistoryPag
             break;
         }
         bytes += size;
-        turns.push(record.clone());
+        turns.push(project(record)?);
+        oldest_id = Some(&record.operation.id);
     }
     turns.reverse();
     let older_before = if has_older {
@@ -625,7 +673,9 @@ pub fn history_page(store: &Store, request: HistoryRequest) -> Result<HistoryPag
                     .parent
                     .clone()
                     .ok_or_else(|| invalid("native_internal"))?,
-                before: turns[0].operation.id.clone(),
+                before: oldest_id
+                    .cloned()
+                    .ok_or_else(|| invalid("native_internal"))?,
             },
             MAX_HISTORY_CURSOR_BYTES,
             "history_cursor_bytes",

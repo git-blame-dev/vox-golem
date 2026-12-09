@@ -14,6 +14,7 @@ val generateBenchmarkAssets = if (benchmarkEnabled) tasks.register<Exec>("genera
 } else null
 
 android {
+    sourceSets.getByName("test").resources.srcDir(project.file("../../../crates/core/tests/fixtures/display-turns"))
     if (providers.gradleProperty("voxgolemSyntheticVoiceBenchmark").orNull == "true") {
         sourceSets.getByName("main").java.srcDir("src/benchmark/java")
         sourceSets.getByName("main").java.srcDir("../../../tools/benchmark/android/src/main/java")

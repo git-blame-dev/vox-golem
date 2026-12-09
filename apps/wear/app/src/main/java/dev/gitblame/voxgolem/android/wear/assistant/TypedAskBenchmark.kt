@@ -212,7 +212,7 @@ object TypedAskBenchmark {
         var turnKey: String? = null
         var parentKey: String? = null
         instrumentation.runOnMainSync {
-            sameTurn = activity?.get()?.typedBenchmarkProjection()?.turns?.lastOrNull()?.id?.let(::assistantIdKey) == result.getString("turn_key")
+            sameTurn = activity?.get()?.typedBenchmarkProjection()?.turns?.lastOrNull()?.id == result.getString("turn_key")
         }
         turnKey = result.getString("turn_key")
         parentKey = result.getString("turn_parent_key")
