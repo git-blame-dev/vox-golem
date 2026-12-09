@@ -43,7 +43,8 @@ for missing in none apk mapping keystore; do
   project="$temp_dir/$missing"
   build="$project/apps/android-tauri/src-tauri/gen/android/app/build"
   mkdir -p "$build/outputs/apk/universal/release" "$build/outputs/mapping/universalRelease" \
-    "$project/home" "$project/xdg/.android"
+    "$project/home" "$project/xdg/.android" "$project/scripts"
+  ln -s "$root/scripts/sign-android-apk.sh" "$project/scripts/sign-android-apk.sh"
   apk="$build/outputs/apk/universal/release/app-universal-release-unsigned.apk"
   mapping="$build/outputs/mapping/universalRelease/mapping.txt"
   location="$(cat "$temp_dir/location")"

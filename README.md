@@ -118,7 +118,7 @@ Automated tests and builds cover software behavior and compatibility. Microphone
 
 ## 📦 Releases / Artifacts
 
-No releases are currently published. Future approved downloads will appear on [GitHub Releases](https://github.com/git-blame-dev/vox-golem/releases).
+Download desktop builds and signed ARM64 phone APKs from [GitHub Releases](https://github.com/git-blame-dev/vox-golem/releases). Phone releases are titled **VoxGolem Mobile** for Obtainium, and GitHub’s **Latest** release serves the desktop updater.
 
 The manually dispatched desktop release workflow builds Linux ZIP/AppImage and Windows NSIS packages with updater signatures and checksums. Updater signatures are separate from Windows Authenticode signing; Windows packages may trigger SmartScreen. Models, system GPU libraries, credentials and user data stay external.
 

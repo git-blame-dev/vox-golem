@@ -3,6 +3,7 @@ name: Linux CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -119,15 +120,10 @@ jobs:
             exit 1
           }
           mkdir android-optimized-ci
-          "$tools/zipalign" -P 16 -f 4 \
-            "$build/outputs/apk/universal/release/app-universal-release-unsigned.apk" \
-            android-optimized-ci/aligned.apk
-          "$tools/apksigner" sign --ks "$ANDROID_USER_HOME/debug.keystore" \
-            --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
-            --out "$apk" android-optimized-ci/aligned.apk
-          rm android-optimized-ci/aligned.apk
-          "$tools/zipalign" -c -P 16 4 "$apk"
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee android-optimized-ci/signature.txt
+          bash scripts/sign-android-apk.sh \
+            "$build/outputs/apk/universal/release/app-universal-release-unsigned.apk" "$apk" \
+            --ks "$ANDROID_USER_HOME/debug.keystore" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android | tee android-optimized-ci/signature.txt
           "$tools/apksigner" verify --print-certs \
             "$build/outputs/apk/universal/debug/app-universal-debug.apk" > android-optimized-ci/debug-signature.txt
           grep '^Signer #1 certificate SHA-256 digest:' android-optimized-ci/signature.txt > android-optimized-ci/release-cert.txt
@@ -279,3 +275,33 @@ jobs:
         with:
           name: vox-golem-windows
           path: windows-package
+
+  mobile-release:
+    needs: [test, android-artifact, native-artifact, windows-artifact]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ANDROID_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: android-release
+    concurrency: android-release-main
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Select and download the tested Android APK
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-android-release.sh prepare
+      - name: Sign the Android APK
+        if: steps.candidate.outputs.eligible == 'true'
+        env:
+          ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          ANDROID_RELEASE_PASSWORD: ${{ secrets.ANDROID_RELEASE_PASSWORD }}
+        run: bash scripts/publish-android-release.sh sign
+      - name: Verify and publish the Android draft
+        if: steps.candidate.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-android-release.sh publish
