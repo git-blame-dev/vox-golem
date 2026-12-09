@@ -611,7 +611,7 @@ private fun ChatScreen(
                 bottom = 0.dp,
             )
             LazyColumn(Modifier.fillMaxSize()
-                // Exclude the persistent action from the entire viewport, including middle history.
+                // Keep the visible dock clear of text throughout the transcript.
                 .padding(top = inset, bottom = CompactEdgeButtonDefaults.readingBottomInset(maxHeight))
                 .listRotary(list, active) { delta ->
                     if (delta != 0f) reading.readOlder(list.canScrollForward || (delta < 0f && list.canScrollBackward))
@@ -744,7 +744,7 @@ private fun ChatScreen(
                 }
             }
             if (showLatest) {
-                // Both dock controls share the same viewport clearance, so swapping preserves the readable end.
+                // Use the same visual clearance for both controls so swapping preserves the readable end.
                 IconButton(onClick = {
                     scope.launch { reading.jumpLatest({ list.canScrollForward }) {
                         list.scrollToEnd()
@@ -753,7 +753,7 @@ private fun ChatScreen(
                     .padding(bottom = CompactEdgeButtonDefaults.BottomInset).size(CompactEdgeButtonDefaults.Height).semantics { contentDescription = "Jump to latest" },
                     colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Transparent,
                         disabledContainerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground)) {
-                    LatestGlyph()
+                    Box(Modifier.offset(y = CompactEdgeButtonDefaults.ChatVisualOffset)) { LatestGlyph() }
                 }
             }
         }
@@ -991,7 +991,7 @@ private fun PrimaryEdgeButton(state: AssistantState, voice: AssistantVoiceState,
         AssistantPrimaryAction.TALK -> if (voice.missingSpeechServices) onMissingSpeech else actions.conversationMode
         AssistantPrimaryAction.ASK -> if (voice.missingSpeechServices) onMissingSpeech else actions.dictate
     }
-    CompactEdgeButton(onClick = action, enabled = control.enabled, contentDescription = control.action.description) {
+    CompactEdgeButton(onClick = action, enabled = control.enabled, contentDescription = control.action.description, compactChatVisual = true) {
         when (control.action) {
             AssistantPrimaryAction.STOP -> ActionGlyph(AssistantActionIcon.STOP, control.action.description)
             AssistantPrimaryAction.SEND -> ActionGlyph(AssistantActionIcon.SEND, control.action.description)
