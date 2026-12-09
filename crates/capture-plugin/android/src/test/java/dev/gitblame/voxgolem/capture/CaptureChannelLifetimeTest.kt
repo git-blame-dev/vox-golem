@@ -228,9 +228,8 @@ class CaptureChannelLifetimeTest {
         now.set(14_999)
         deadlines.tick()
         assertFalse(stream.isClosed.get())
-        speech.nextPcm = CountDownLatch(1)
         stream.feed(frame(1, byteArrayOf(3, 4)))
-        assertTrue(speech.nextPcm.await(2, TimeUnit.SECONDS))
+        assertTrue(speech.twoPcmFrames.await(2, TimeUnit.SECONDS))
         now.set(15_000)
         deadlines.tick()
         assertFalse(stream.isClosed.get())
@@ -710,7 +709,7 @@ class CaptureChannelLifetimeTest {
         val finished = CountDownLatch(1)
         val cancels = AtomicInteger()
         val starts = AtomicInteger()
-        @Volatile var nextPcm = CountDownLatch(1)
+        val twoPcmFrames = CountDownLatch(2)
         @Volatile var events: SpeechRecognizerAdapter.Events? = null
         override fun capabilities() = SpeechRecognizerAdapter.Capabilities(
             setOf(CaptureFormat()), setOf("en-US"), true, true, true, externalAudio, true)
@@ -718,7 +717,7 @@ class CaptureChannelLifetimeTest {
             starts.incrementAndGet()
             this.events = events
         }
-        override fun append(sessionId: String, pcm: ByteArray) { this.pcm.write(pcm); firstPcm.countDown(); nextPcm.countDown() }
+        override fun append(sessionId: String, pcm: ByteArray) { this.pcm.write(pcm); firstPcm.countDown(); twoPcmFrames.countDown() }
         override fun finish(sessionId: String) { finished.countDown() }
         override fun cancel(sessionId: String) { cancels.incrementAndGet() }
     }
