@@ -54,6 +54,8 @@ class PhoneCaptureCoordinator internal constructor(
     private val archive = PhoneCaptureArchive(repository, archiveWav, exportOrg, outgoing)
     private val timeoutExecutor = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private val sessions = ConcurrentHashMap<String, RecognitionSession>()
+    // Guard stale-record recovery while a retired owner queues its failure for persistence.
+    private val pendingFailureSessions = ConcurrentHashMap<String, String>()
     private val terminalLiveSessions = ConcurrentHashMap.newKeySet<String>()
     private val liveInputs = ConcurrentHashMap<String, LiveInput>()
     private var probeSessionId: String? = null
@@ -187,7 +189,7 @@ class PhoneCaptureCoordinator internal constructor(
     private fun schedulePendingWork(minimumDelayMillis: Long = 0) {
         if (timeoutExecutor.isShutdown) return
         val due = runCatching { listOfNotNull(repository.earliestPhoneArchiveDue(),
-            repository.earliestNoteRecognitionDue().takeUnless { hasBusyRecognizer() }).minOrNull()
+            repository.earliestNoteRecognitionDue().takeUnless { hasBusyRecognizer() || pendingFailureSessions.isNotEmpty() }).minOrNull()
         }.getOrElse { System.currentTimeMillis() + 1_000L } ?: return
         if (due == Long.MAX_VALUE) return
         synchronized(workTimerLock) {
@@ -856,6 +858,7 @@ class PhoneCaptureCoordinator internal constructor(
         val current = repository.get(captureId) ?: return@synchronized null
         if (current.purpose != CapturePurpose.NOTE) return@synchronized null
         if (current.recognitionState != RecognitionState.RUNNING) return@synchronized current
+        if (current.recognitionSessionId != null && pendingFailureSessions[captureId] == current.recognitionSessionId) return@synchronized null
         if (sessions.values.any { it.captureId == captureId }) return@synchronized null
         repository.update(captureId) { latest ->
             if (latest.recognitionState != RecognitionState.RUNNING || sessions.values.any { it.captureId == captureId }) latest
@@ -1010,26 +1013,35 @@ class PhoneCaptureCoordinator internal constructor(
         if (session.live) terminalLiveSessions.add(session.sessionId)
         closeLiveInput(session)
         session.timing.finish("recognition-failed")
-        if (sessions.remove(session.sessionId, session)) {
+        val removed = synchronized(sessions) {
+            sessions.remove(session.sessionId, session).also { removed ->
+                if (removed) pendingFailureSessions[session.captureId] = session.sessionId
+            }
+        }
+        if (removed) {
             session.timeout?.cancel(false)
             retireNative(session)
             io.execute {
-                val updated = repository.update(session.captureId) { current ->
-                    if (current.recognitionSessionId != session.sessionId || current.recognitionState == RecognitionState.FINAL) current
-                    else current.copy(
-                        recognitionState = RecognitionState.FAILED,
-                        nextRetryAtUtc = Instant.now().plusSeconds(CaptureWorkPolicy.recognitionDelaySeconds(current.retryCount)).toString(),
-                        lastErrorStage = "recognition",
-                        lastErrorCode = CaptureErrorCodes.safe(code, "transcription-unavailable"),
-                    )
+                try {
+                    val updated = repository.update(session.captureId) { current ->
+                        if (current.recognitionSessionId != session.sessionId || current.recognitionState == RecognitionState.FINAL) current
+                        else current.copy(
+                            recognitionState = RecognitionState.FAILED,
+                            nextRetryAtUtc = Instant.now().plusSeconds(CaptureWorkPolicy.recognitionDelaySeconds(current.retryCount)).toString(),
+                            lastErrorStage = "recognition",
+                            lastErrorCode = CaptureErrorCodes.safe(code, "transcription-unavailable"),
+                        )
+                    }
+                    if (session.sourceNodeId.isNotBlank()) outgoing.sendReady(session.sourceNodeId, session.captureId, session.sessionId, "unavailable", false, code)
+                    if (updated?.sha256 != null && session.sourceNodeId.isNotBlank()) {
+                        outgoing.sendReceipt(session.sourceNodeId, updated, if (updated.transferState == TransferState.PHONE_ARCHIVED) "PHONE_ARCHIVED" else "PHONE_STAGED")
+                    }
+                    updated?.let(archive::maybeExport)
+                } finally {
+                    pendingFailureSessions.remove(session.captureId, session.sessionId)
+                    drainPendingArchive(session.captureId)
+                    retryPendingCaptures()
                 }
-                if (session.sourceNodeId.isNotBlank()) outgoing.sendReady(session.sourceNodeId, session.captureId, session.sessionId, "unavailable", false, code)
-                if (updated?.sha256 != null && session.sourceNodeId.isNotBlank()) {
-                    outgoing.sendReceipt(session.sourceNodeId, updated, if (updated.transferState == TransferState.PHONE_ARCHIVED) "PHONE_ARCHIVED" else "PHONE_STAGED")
-                }
-                updated?.let(archive::maybeExport)
-                drainPendingArchive(session.captureId)
-                retryPendingCaptures()
             }
         }
     }

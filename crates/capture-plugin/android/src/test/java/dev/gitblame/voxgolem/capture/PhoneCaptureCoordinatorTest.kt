@@ -1280,7 +1280,12 @@ class PhoneCaptureCoordinatorTest {
         coordinator.retryCapture(captureId, "synthetic-node")
         assertTrue(coordinator.awaitIdle())
         val privateFailure = java.io.IOException("Synthetic /storage/synthetic-person/voice.wav content://synthetic.private/tree/note")
-        speech.events!!.onFailure(privateFailure.message!!)
+        // Let the lease-release retry finish before the provider callback returns.
+        var retryDrained = false
+        leases.subscribeAvailable { retryDrained = coordinator.awaitIdle() }.use {
+            speech.events!!.onFailure(privateFailure.message!!)
+        }
+        assertTrue(retryDrained)
         assertTrue(coordinator.awaitIdle())
         val stored = repository.get(captureId)!!
         assertEquals("transcription-unavailable", stored.lastErrorCode)
