@@ -1371,6 +1371,16 @@ mod tests {
     }
 
     #[test]
+    fn shared_display_fixture_matches_the_completed_turn_wire_contract() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/display-turns/citations.json"
+        ))
+        .unwrap();
+        let turns: Vec<super::Turn> = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(serde_json::to_value(turns).unwrap(), fixture);
+    }
+
+    #[test]
     fn canonical_graph_ids_round_trip_without_numeric_coercion() {
         let value = "11111111-1111-4111-8111-111111111111:18446744073709551615";
         let id: super::WireId = serde_json::from_value(serde_json::json!(value)).unwrap();
