@@ -39,6 +39,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
+      RUST_CACHE_WORKSPACES: |
+        . -> target
+        . -> apps/android-tauri/src-tauri/gen/android/build/assistant-android/rust-native
       # Robolectric resolves test runtimes separately from Gradle's mavenCentral().
       JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
     steps:
@@ -89,15 +92,14 @@ jobs:
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nNDK_HOME=%s/ndk/28.2.13676358\n' \
             "$pinned_sdk" "$pinned_sdk" "$pinned_sdk" >> "$GITHUB_ENV"
       - run: bun install --frozen-lockfile
-      - name: Cache Rust dependencies for the phone and its JNI tests
+      - &android-rust-cache
+        name: Cache compiled Rust dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           env-vars: NDK_HOME
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: |
-            . -> target
-            . -> apps/android-tauri/src-tauri/gen/android/build/assistant-android/rust-native
+          workspaces: ${{ env.RUST_CACHE_WORKSPACES }}
       - &android-fetch
         name: Fetch locked Rust dependencies for offline JNI builds
         run: |
@@ -132,6 +134,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
+      RUST_CACHE_WORKSPACES: . -> apps/wear/build/assistant-android/rust-native
       JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -142,6 +145,7 @@ jobs:
           targets: armv7-linux-androideabi
       - uses: ./.github/actions/ci-tauri
       - *android-sdk
+      - *android-rust-cache
       - *android-fetch
       - run: make wear-ci
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
