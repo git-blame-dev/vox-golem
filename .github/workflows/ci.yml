@@ -61,7 +61,8 @@ jobs:
           toolchain: 1.95.0
           targets: aarch64-linux-android,armv7-linux-androideabi
       - uses: ./.github/actions/ci-tauri
-      - name: Configure isolated Android user directory
+      - &android-user-directory
+        name: Configure isolated Android user directory
         run: |
           printf 'ANDROID_USER_HOME=%s/voxgolem-android-user\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/voxgolem-android-user"
@@ -107,6 +108,76 @@ jobs:
         env:
           ORG_GRADLE_PROJECT_voxgolemCaptureTiming: 'false'
         run: make android-release
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: phone-ci-signing-inputs
+          path: |
+            apps/android-tauri/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+            apps/android-tauri/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+            apps/android-tauri/src-tauri/gen/android/app/build/outputs/mapping/universalRelease/mapping.txt
+          overwrite: true
+          compression-level: 0
+          if-no-files-found: error
+
+  wear-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - *android-cache
+      - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c
+        with:
+          toolchain: 1.95.0
+          targets: armv7-linux-androideabi
+      - uses: ./.github/actions/ci-tauri
+      - *android-sdk
+      - *android-fetch
+      - run: make wear-ci
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: wear-ci-signing-inputs
+          path: |
+            apps/wear/app/build/outputs/apk/debug/app-debug.apk
+            apps/wear/app/build/outputs/apk/performance/app-performance.apk
+          overwrite: true
+          compression-level: 0
+          if-no-files-found: error
+
+  paired-apks:
+    needs: [android-artifact, wear-test]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: phone-ci-signing-inputs
+          path: apps/android-tauri/src-tauri/gen/android/app/build/outputs
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: wear-ci-signing-inputs
+          path: apps/wear/app/build/outputs/apk
+      - *android-user-directory
+      - name: Sign paired trial APKs with one temporary key
+        run: |
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [ ! -x "$tools/apksigner" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+          keytool -genkeypair -keystore "$ANDROID_USER_HOME/debug.keystore" -alias androiddebugkey \
+            -storepass android -keypass android -keyalg RSA -validity 10000 -dname 'CN=VoxGolem CI Trial'
+          for apk in \
+            apps/android-tauri/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk \
+            apps/wear/app/build/outputs/apk/debug/app-debug.apk \
+            apps/wear/app/build/outputs/apk/performance/app-performance.apk; do
+            "$tools/apksigner" verify "$apk"
+            bash scripts/sign-android-apk.sh "$apk" "$apk.paired" --ks "$ANDROID_USER_HOME/debug.keystore" \
+              --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android
+            mv "$apk.paired" "$apk"
+          done
       - name: Sign and verify the optimized phone CI trial
         run: |
           build=apps/android-tauri/src-tauri/gen/android/app/build
@@ -134,6 +205,11 @@ jobs:
           grep '^Signer #1 certificate SHA-256 digest:' android-optimized-ci/signature.txt > android-optimized-ci/release-cert.txt
           grep '^Signer #1 certificate SHA-256 digest:' android-optimized-ci/debug-signature.txt > android-optimized-ci/debug-cert.txt
           cmp android-optimized-ci/release-cert.txt android-optimized-ci/debug-cert.txt
+          for variant in debug performance; do
+            "$tools/apksigner" verify --print-certs "apps/wear/app/build/outputs/apk/$variant/app-$variant.apk" \
+              | grep '^Signer #1 certificate SHA-256 digest:' > "android-optimized-ci/wear-$variant-cert.txt"
+            cmp android-optimized-ci/release-cert.txt "android-optimized-ci/wear-$variant-cert.txt"
+          done
           "$tools/aapt" dump badging "$apk" > android-optimized-ci/badging.txt
           grep -q "^package: name='dev.gitblame.voxgolem.android' " android-optimized-ci/badging.txt
           grep -Fx "native-code: 'arm64-v8a'" android-optimized-ci/badging.txt
@@ -153,55 +229,32 @@ jobs:
           unzip -j "$apk" 'lib/arm64-v8a/*.so' -d "$native_dir"
           for library in "$native_dir/"*.so; do
             header="android-optimized-ci/$(basename "$library").elf-header.txt"
-            "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$library" > "$header"
+            readelf -h "$library" > "$header"
             grep -Eq 'Machine: +AArch64$' "$header"
           done
           cp "$build/outputs/mapping/universalRelease/mapping.txt" android-optimized-ci/mapping.txt
           (cd android-optimized-ci && sha256sum vox-golem-android-optimized-ci-arm64.apk > SHA256SUMS)
-      - name: Build debug and optimized Wear companions
-        run: make wear-apks
-      - name: Verify the APK signature
-        run: |
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose \
-            apps/android-tauri/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose \
-            apps/wear/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose \
-            apps/wear/app/build/outputs/apk/performance/app-performance.apk
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
+          overwrite: true
           name: vox-golem-android-debug-arm64
           path: apps/android-tauri/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
+          overwrite: true
           name: vox-golem-android-optimized-ci-arm64-debug-key
           path: android-optimized-ci
           if-no-files-found: error
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
+          overwrite: true
           name: vox-golem-wear-debug
           path: apps/wear/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
+          overwrite: true
           name: vox-golem-wear-performance
           path: apps/wear/app/build/outputs/apk/performance/app-performance.apk
-
-  wear-test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-      - *android-cache
-      - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c
-        with:
-          toolchain: 1.95.0
-          targets: armv7-linux-androideabi
-      - uses: ./.github/actions/ci-tauri
-      - *android-sdk
-      - *android-fetch
-      - run: make wear-test
 
   native-artifact:
     runs-on: ubuntu-24.04
@@ -299,7 +352,7 @@ jobs:
           path: windows-package
 
   mobile-release:
-    needs: [test, android-artifact, wear-test, native-artifact, windows-artifact]
+    needs: [test, paired-apks, native-artifact, windows-artifact]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ANDROID_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-24.04
     environment: android-release

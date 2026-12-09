@@ -24,15 +24,15 @@ R8 mapping is under `app/build/outputs/mapping/universalRelease/mapping.txt`.
 Build output alone is not a signed delivery or runtime acceptance.
 
 Linux CI keeps debug builds/tests and adds this release build. It aligns and signs
-the APK with the **existing job debug keystore**, not a production credential, and
+the APK with the same temporary trial key as the debug phone APK and both Wear APKs, and
 uploads `vox-golem-android-optimized-ci-arm64-debug-key`. CI checks:
 
 - SDK `apksigner` verification and matching signer digest against the job's debug APK;
 - SDK `zipalign` validation, application ID `dev.gitblame.voxgolem.android`, exactly
   ARM64 native code and no manifest debuggability using SDK `aapt`;
 - nonempty R8 mapping, both Tauri and Assistant JNI libraries, no native debugger
-  launch helpers, and AArch64 ELF headers for packaged native libraries using NDK
-  `llvm-readelf`.
+  launch helpers, and AArch64 ELF headers for packaged native libraries using
+  `readelf`.
 
 The artifact includes the signed APK, mapping, inspection evidence and APK
 `SHA256SUMS`. CI disables capture timing/profileability opt-in for this trial.
