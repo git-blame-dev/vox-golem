@@ -48,3 +48,15 @@ export function useClipboardFeedback() {
   }, [])
   return { copied, copy }
 }
+
+export function formatTextWithSources(
+  text: string,
+  sources?: readonly { readonly url: string; readonly title: string }[],
+): string {
+  if (!sources?.length) return text
+  const sourceLines = sources.map(({ title, url }) => {
+    const name = title.trim()
+    return name && name !== url ? `- ${name} (${url})` : `- ${url}`
+  })
+  return `${text}\n\nSources:\n${sourceLines.join('\n')}`
+}

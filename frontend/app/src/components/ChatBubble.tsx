@@ -1,6 +1,5 @@
-import { IconButton } from '../ui/controls'
 import { useSyncExternalStore } from 'react'
-import { useClipboardFeedback } from '../lib/useClipboardFeedback'
+import { formatTextWithSources, useClipboardFeedback } from '../lib/useClipboardFeedback'
 import type { JSX } from 'react'
 import type { FrontendSession } from '../FrontendSession'
 import type { TranscriptMessage } from '../types/chat'
@@ -9,63 +8,16 @@ import { duration } from '../lib/duration'
 import { turnObservationAttributes } from '../turnObservation'
 import { ControlIcon } from './ControlIcon'
 import { isCoreWhitespaceOnly } from '../lib/wire'
+import { CopyableMessageText } from './CopyableMessageText'
 
 interface ChatBubbleProps {
   readonly message: TranscriptMessage
 }
 
-function formatTextWithSources(
-  text: string,
-  sources?: readonly { readonly url: string; readonly title: string }[],
-  trimBody = false,
-): string {
-  const body = trimBody ? text.trim() : text
-  if (!sources || sources.length === 0) return body
-  const sourceLines = sources.map((source) => {
-    const title = source.title.trim()
-    return title.length > 0 && title !== source.url
-      ? `- ${title} (${source.url})`
-      : `- ${source.url}`
-  })
-  return `${body}\n\nSources:\n${sourceLines.join('\n')}`
-}
-
-export function CopyMessageButton({
-  text,
-  label,
-  sources,
-}: {
-  readonly text: string
-  readonly label: string
-  readonly sources?: readonly { readonly url: string; readonly title: string }[]
-}): JSX.Element | null {
-  const { copied, copy } = useClipboardFeedback()
-  if (isCoreWhitespaceOnly(text)) return null
-  return (
-    <IconButton
-      className="message__copy-button"
-      label={copied ? 'Copied' : label}
-      title={copied ? 'Copied' : label}
-      data-copied={copied ? 'true' : undefined}
-      onClick={() => { void copy(formatTextWithSources(text, sources)) }}
-    >
-      <ControlIcon kind={copied ? 'check' : 'copy'} />
-    </IconButton>
-  )
-}
-
-export function MessageFooter({ role, text, canCopy, timingLabel, sources, copyLabel }: {
-  readonly role: 'user' | 'assistant' | 'system'
-  readonly text: string
-  readonly canCopy: boolean
-  readonly timingLabel: string | null
-  readonly copyLabel?: string
-  readonly sources?: readonly { readonly url: string; readonly title: string }[]
-}): JSX.Element | null {
-  if (timingLabel === null && !canCopy) return null
-  return <footer className="message__footer" data-has-copy={canCopy || undefined}>
-    {timingLabel !== null ? <small className="conversation__timings" data-custom-direct-timings="true">{timingLabel}</small> : null}
-    {canCopy ? <CopyMessageButton text={text} label={copyLabel ?? (role === 'user' ? 'Copy prompt' : 'Copy response')} {...(sources === undefined ? {} : { sources })} /> : null}
+export function MessageFooter({ timingLabel }: { readonly timingLabel: string | null }): JSX.Element | null {
+  if (timingLabel === null) return null
+  return <footer className="message__footer">
+    <small className="conversation__timings" data-custom-direct-timings="true">{timingLabel}</small>
   </footer>
 }
 
@@ -88,7 +40,7 @@ export function CopyConversationButton({ session, disabled = false }: { readonly
       onClick={() => {
         if (!canExport) return
         const formatted = exportable
-          .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}:\n${formatTextWithSources(m.content, m.answerStage?.sources, true)}`)
+          .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}:\n${formatTextWithSources(m.content.trim(), m.answerStage?.sources)}`)
           .join('\n\n')
         void copy(formatted)
       }}
@@ -104,19 +56,15 @@ export function ChatBubble({ message }: ChatBubbleProps): JSX.Element {
   const timingLabel = timings === undefined
     ? null
     : duration(timings.firstTextMs)
-  const canCopy = (message.role === 'user' || message.role === 'assistant') && message.content.trim().length > 0
+  const canCopy = (message.role === 'user' || message.role === 'assistant') && !isCoreWhitespaceOnly(message.content)
   return (
     <article className={`message message--${message.role}`} {...turnObservationAttributes(message)}>
-      <p className="message__content">
-        {isAssistantWaiting ? <span className="message__thinking message__status-pill">{message.thinkingStatus ?? 'Thinking…'}</span> : message.content}
-      </p>
-      <MessageFooter
-        role={message.role}
-        text={message.content}
-        canCopy={canCopy}
-        timingLabel={timingLabel}
-        {...(message.answerStage?.sources === undefined ? {} : { sources: message.answerStage.sources })}
-      />
+      {canCopy
+        ? <CopyableMessageText className="message__content" text={message.content} label={message.role === 'user' ? 'Copy prompt' : 'Copy response'} sources={message.answerStage?.sources} />
+        : <p className="message__content">
+          {isAssistantWaiting ? <span className="message__thinking message__status-pill">{message.thinkingStatus ?? 'Thinking…'}</span> : message.content}
+        </p>}
+      <MessageFooter timingLabel={timingLabel} />
     </article>
   )
 }

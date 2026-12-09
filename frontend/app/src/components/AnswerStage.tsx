@@ -1,3 +1,4 @@
+import { CopyableMessageText } from './CopyableMessageText'
 import { Disclosure } from '../ui/controls'
 import type { ReactNode } from 'react'
 import { isCoreWhitespaceOnly } from '../lib/wire'
@@ -36,6 +37,7 @@ export interface AnswerStageProps {
   readonly className?: string
   readonly compact?: boolean
   readonly thinkingStatus?: string
+  readonly copyLabel?: string
   readonly footer?: ReactNode
 }
 
@@ -56,7 +58,7 @@ const statusLabels: Record<AnswerStageStatus, string> = {
   stale: 'stale',
 }
 
-export function AnswerStage({ answer, contentKind = 'text', stages, priorVersions = [], sources = [], className, compact = false, thinkingStatus, footer }: AnswerStageProps) {
+export function AnswerStage({ answer, contentKind = 'text', stages, priorVersions = [], sources = [], className, compact = false, thinkingStatus, copyLabel, footer }: AnswerStageProps) {
   const rootClassName = className === undefined ? 'answer-stage' : `answer-stage ${className}`
   const stageDetails = stages.filter(({ detail }) => typeof detail === 'string' && detail.trim() !== '')
   const hasDetails = sources.length > 0 || stageDetails.length > 0 || priorVersions.length > 0
@@ -66,7 +68,9 @@ export function AnswerStage({ answer, contentKind = 'text', stages, priorVersion
   return (
     <section className={rootClassName} aria-label={contentKind === 'refusal' ? 'Assistant refusal' : compact ? 'Assistant answer' : 'Current answer'} data-content-kind={contentKind}>
       {!compact || contentKind === 'refusal' ? <h2>{contentKind === 'refusal' ? 'Assistant refusal' : 'Current answer'}</h2> : null}
-      <p className="answer-stage__answer">{isCoreWhitespaceOnly(answer) ? pending ? <span className="message__thinking message__status-pill">{thinkingStatus ?? 'Thinking…'}</span> : 'No response was returned.' : answer}</p>
+      {copyLabel && !isCoreWhitespaceOnly(answer)
+        ? <CopyableMessageText className="answer-stage__answer" text={answer} label={copyLabel} sources={sources} />
+        : <p className="answer-stage__answer">{isCoreWhitespaceOnly(answer) ? pending ? <span className="message__thinking message__status-pill">{thinkingStatus ?? 'Thinking…'}</span> : 'No response was returned.' : answer}</p>}
       {footer}
       {!compact || visibleStages.length > 0 ? <ul className="answer-stage__statuses" aria-label="Answer stage status">
          {visibleStages.map(({ stage, status }, index) => (
