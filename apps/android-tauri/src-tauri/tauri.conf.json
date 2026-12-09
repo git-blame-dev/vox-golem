@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "VoxGolem",
-  "version": "2026.12.9-1",
+  "version": "2026.12.9-2",
   "identifier": "dev.gitblame.voxgolem.android",
   "build": {
     "beforeDevCommand": "VITE_VOXGOLEM_RUNTIME=android bun run --cwd ../../frontend/app dev",
