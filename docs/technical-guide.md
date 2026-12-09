@@ -6,7 +6,7 @@
 [![Latest release](https://img.shields.io/github/v/release/git-blame-dev/vox-golem?label=release&logo=github&logoColor=white)](https://github.com/git-blame-dev/vox-golem/releases/latest)
 [![Ubuntu 24.04 x86_64](https://img.shields.io/badge/Ubuntu%2024.04-x86__64-E95420?logo=ubuntu&logoColor=white)](#supported-linux-baseline)
 
-Vox Golem is a Linux-first assistant with Linux/Windows Tauri desktop, Android phone, and native Wear OS shells. Desktop supports typed or spoken developer prompts, including configured wake-word capture and local transcription. Phone and watch can each run foreground Custom-provider chat; neither requires the other to execute its provider request once credentials and network access are available.
+Vox Golem is a Linux-first assistant with Linux/Windows Tauri desktop, Android phone, and native Wear OS shells. Desktop supports typed or spoken developer prompts, including configured wake-word capture and local transcription. Phone and watch can each send foreground Custom GPT requests directly once credentials and network access are available. A compatible phone can also run Gemini Nano or a separately provisioned Agy CLI. Wear relays requests for those two providers to its paired phone.
 
 Desktop and phone share the responsive React UI. Wear uses native Kotlin/Compose and an ARM32 Rust JNI library, not a WebView. Browser preview uses the same React tree with a labelled deterministic simulated runtime.
 
@@ -14,7 +14,7 @@ Desktop and phone share the responsive React UI. Wear uses native Kotlin/Compose
 
 | Capability | Linux/Windows desktop | Android phone | Wear OS |
 | --- | --- | --- | --- |
-| Chat providers | Local, Custom, OpenCode | Custom; foreground only | Custom; foreground only |
+| Foreground chat providers | Local, Custom, OpenCode | Custom GPT, Gemini Nano on compatible devices, provisioned Agy CLI | Custom GPT directly, Gemini Nano or Agy via paired phone |
 | Conversation storage | Desktop lifecycle; no phone/Wear replication wiring | App-private SQLite, local drafts, conversation/head selection | Same native store/domain; local drafts and conversation/head selection |
 | Phone/Wear conversation sync | Not wired | Automatic native-paired sharing | Automatic native-paired sharing |
 | Assistant speech | Configured desktop wake/VAD/transcription/TTS | Native admission enabled; on-device dictation requires installed language support; optional local TTS | On-device SDK dictation when installed language support is proven; optional local TTS |
@@ -92,7 +92,7 @@ Conversation replication uses bounded, finite GMS DataItem/Asset exchanges of im
 
 ### ChatGPT device-code sign-in
 
-On Linux/Windows desktop or Android, open **Settings → Model → Continue with ChatGPT**. Open the sign-in page and enter the displayed one-time code. Device-code login may need enabling in ChatGPT security settings or workspace permissions. Only authorize a code you started in VoxGolem. Closing Settings does not cancel a pending attempt; **Cancel** does. Attempts expire after at most 15 minutes. No local callback server or second login method is used.
+On Linux/Windows desktop or Android, open **Settings → Account and connections → Continue with ChatGPT**. Open the sign-in page and enter the displayed one-time code. Device-code login may need enabling in ChatGPT security settings or workspace permissions. Only authorize a code you started in VoxGolem. Closing Settings does not cancel a pending attempt; **Cancel** does. Attempts expire after at most 15 minutes. No local callback server or second login method is used.
 
 Linux uses the `xdg-open` browser helper from `xdg-utils`. If browser launching is unavailable (for example, in a headless or WSL session), manually open the displayed device-code URL in an ordinary browser and enter the code there. Installing the helper does not establish that a browser opened, authentication succeeded, or a model request works; those require separate interactive acceptance.
 
@@ -122,7 +122,7 @@ Shared records, SQLite and WAV code live in [capture-android](../crates/capture-
 
 ## Capabilities
 
-Each capability is optional and uses user-supplied local assets: local `llama.cpp`, the experimental Custom private Codex endpoint, OpenCode, wake-word/VAD/transcription, and local TTS. Instant, Deep and Review expose the model choices supported by their configured providers.
+Desktop capabilities are configured separately. Local inference and speech recognition need user-supplied models. The wake-word pipeline includes its mel-spectrogram and embedding models. Custom uses the configured remote endpoint, OpenCode uses its CLI, and speech synthesis uses a local Neural TTS service. Instant, Deep and Review expose the model choices supported by their configured providers.
 
 Deep and Review default to disabled. They are reasoning/review-only paths with no workspace or shell authority; OpenCode research is restricted to `websearch` and `webfetch`. Prefetch is disabled by default; enabling it can transmit predicted prompt text to the configured provider before submission.
 
@@ -166,7 +166,7 @@ The supported release baseline is Ubuntu 24.04 LTS on x86_64, including Ubuntu 2
 
 ## Windows target
 
-Windows 11 x64 uses a per-user NSIS installer under `%LOCALAPPDATA%\Programs\VoxGolem`. The installer is built on Ubuntu, creates a Start Menu shortcut, and packages only the application, DirectML, ONNX Runtime provider bridges, and required app-local Microsoft VC runtime DLLs. NVIDIA drivers, CUDA, cuDNN, TensorRT, models, `llama-server`, `SOUL.md`, configuration, credentials, and user data remain external. Windows artifacts are not Authenticode-signed and may trigger SmartScreen. Installation, single-instance behavior, configured NVIDIA and forced-CPU modes, audio, data preservation, uninstall/reinstall, and the previously shipped updater were validated on Windows 11 x64 NVIDIA hardware. The maintained-updater installer was also installed successfully over the existing application while preserving configuration; a signed in-app update through the new updater still requires human Windows acceptance. Non-NVIDIA Windows hardware remains unvalidated.
+Windows 11 x64 uses a per-user NSIS installer under `%LOCALAPPDATA%\Programs\VoxGolem`. The installer is built on Ubuntu, creates a Start Menu shortcut, and packages only the application, DirectML, ONNX Runtime provider bridges, and required app-local Microsoft VC runtime DLLs. NVIDIA drivers, CUDA, cuDNN, TensorRT, user-supplied models, `llama-server`, `SOUL.md`, configuration, credentials, and user data remain external. Windows artifacts are not Authenticode-signed and may trigger SmartScreen. Installation, single-instance behavior, configured NVIDIA and forced-CPU modes, audio, data preservation, uninstall/reinstall, and the previously shipped updater were validated on Windows 11 x64 NVIDIA hardware. The maintained-updater installer was also installed successfully over the existing application while preserving configuration; a signed in-app update through the new updater still requires human Windows acceptance. Non-NVIDIA Windows hardware remains unvalidated.
 
 Windows configuration defaults to `%APPDATA%\VoxGolem\config.toml`. Relative paths resolve beside that file, and missing assets disable only the affected optional capability.
 
@@ -278,7 +278,7 @@ The [NumPy-only head experiment tool](../tools/router-head/README.md) fits exact
 
 For repeatable synthetic wake-word accuracy checks, run `make wakeword-bench WAKE_WORD_MODEL=/path/to/hey_livekit.onnx`. The [benchmark guide](../tools/wakeword-bench/README.md) describes corpus generation, calibration/holdout evaluation, artifact verification, and the limits of artificial speech tests.
 
-When the microphone is active, VoxGolem saves up to 0.8 seconds of pre-trigger wake audio for each new detection as a local PCM16 WAV; older 0.5-, 0.55-, 0.7-, 0.75-, 1.5- and three-second clips remain playable. This tight window can truncate a slowly spoken wake phrase, so review recordings before using them for training. Clips are grouped by the detecting model filename and a local content-derived revision ID. The revision ID distinguishes replaced model bytes with the same filename; it is not a cryptographic checksum and may change with Rust toolchain versions. In Settings → Wake clips, you can pause saving, choose an absolute local save directory, browse clips in pages, play them, label them true/false wakes, or delete them. Clips start unreviewed: the detector's model name is a prediction, not proof of what was said. The default folder is `wake-clips` beside your local VoxGolem configuration (`%APPDATA%\VoxGolem\wake-clips` on Windows); the selected directory is stored locally in `wake-clips.json`. No storage quota or automatic deletion is applied. Save failures appear as a notice without stopping the microphone. Recordings, models, and runtime settings are local user data and stay out of Git.
+When the microphone is active, VoxGolem saves up to 0.8 seconds of pre-trigger wake audio for each new detection as a local PCM16 WAV; older 0.5-, 0.55-, 0.7-, 0.75-, 1.5- and three-second clips remain playable. This tight window can truncate a slowly spoken wake phrase, so review recordings before using them for training. Clips are grouped by the detecting model filename and a local content-derived revision ID. The revision ID distinguishes replaced model bytes with the same filename; it is not a cryptographic checksum and may change with Rust toolchain versions. In Settings → Advanced and diagnostics, under Wake clips, you can pause saving, choose an absolute local save directory, browse clips in pages, play them, label them true/false wakes, or delete them. Clips start unreviewed: the detector's model name is a prediction, not proof of what was said. The default folder is `wake-clips` beside your local VoxGolem configuration (`%APPDATA%\VoxGolem\wake-clips` on Windows); the selected directory is stored locally in `wake-clips.json`. No storage quota or automatic deletion is applied. Save failures appear as a notice without stopping the microphone. Recordings, models, and runtime settings are local user data and stay out of Git.
 
 After a wake, `initial_silence_timeout_ms` allows 2,500 ms by default for the first VAD-detected speech. If none arrives, VoxGolem returns to wake-word waiting without transcribing or playing the processing cue. Once VAD detects speech, `silence_timeout_ms` ends the utterance after 750 ms by default without another speech detection. Both values are configurable in `config.toml`; VAD detects speech activity, not speaker identity, so confirm the timing with your microphone and speaker setup.
 
