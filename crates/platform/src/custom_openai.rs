@@ -30,10 +30,15 @@ const MAX_SAFE_JSON_INTEGER: u64 = 9_007_199_254_740_991;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CustomOpenAiModel {
     SolLow,
+    AstraLow,
     SolMedium,
+    AstraMedium,
     SolHigh,
+    AstraHigh,
     SolXhigh,
+    AstraXhigh,
     SolMax,
+    AstraMax,
     LunaNone,
     Luna6Low,
     Luna6Medium,
@@ -49,6 +54,11 @@ impl CustomOpenAiModel {
             Self::SolLow | Self::SolMedium | Self::SolHigh | Self::SolXhigh | Self::SolMax => {
                 "gpt-6.2-sol"
             }
+            Self::AstraLow
+            | Self::AstraMedium
+            | Self::AstraHigh
+            | Self::AstraXhigh
+            | Self::AstraMax => "gpt-6.3-astra",
             Self::LunaNone
             | Self::Luna6Low
             | Self::Luna6Medium
@@ -61,11 +71,11 @@ impl CustomOpenAiModel {
 
     pub fn reasoning_effort(self) -> &'static str {
         match self {
-            Self::SolLow | Self::Luna6Low => "low",
-            Self::SolMedium | Self::Luna6Medium => "medium",
-            Self::SolHigh | Self::Luna6High => "high",
-            Self::SolXhigh | Self::Luna6Xhigh => "xhigh",
-            Self::SolMax | Self::Luna6Max => "max",
+            Self::SolLow | Self::AstraLow | Self::Luna6Low => "low",
+            Self::SolMedium | Self::AstraMedium | Self::Luna6Medium => "medium",
+            Self::SolHigh | Self::AstraHigh | Self::Luna6High => "high",
+            Self::SolXhigh | Self::AstraXhigh | Self::Luna6Xhigh => "xhigh",
+            Self::SolMax | Self::AstraMax | Self::Luna6Max => "max",
             Self::LunaNone | Self::LocalFast => "none",
         }
     }
@@ -73,10 +83,15 @@ impl CustomOpenAiModel {
     pub fn from_wire_id(id: &str) -> Option<Self> {
         match id {
             "custom-sol-low" => Some(Self::SolLow),
+            "custom-astra-low" => Some(Self::AstraLow),
             "custom-sol-medium" => Some(Self::SolMedium),
+            "custom-astra-medium" => Some(Self::AstraMedium),
             "custom-sol-high" => Some(Self::SolHigh),
+            "custom-astra-high" => Some(Self::AstraHigh),
             "custom-sol-xhigh" => Some(Self::SolXhigh),
+            "custom-astra-xhigh" => Some(Self::AstraXhigh),
             "custom-sol-max" => Some(Self::SolMax),
+            "custom-astra-max" => Some(Self::AstraMax),
             "custom-luna-none" | "custom-luna56-none" => Some(Self::LunaNone),
             "custom-luna6-low" | "custom-luna-low" => Some(Self::Luna6Low),
             "custom-luna6-medium" | "custom-luna56-medium" => Some(Self::Luna6Medium),
@@ -1241,6 +1256,16 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn astra_request_uses_selected_reasoning_effort() {
+        for effort in ["low", "medium", "high", "xhigh", "max"] {
+            let model = CustomOpenAiModel::from_wire_id(&format!("custom-astra-{effort}")).unwrap();
+            assert_eq!(model.model_id(), "gpt-6.3-astra");
+            assert_eq!(model.reasoning_effort(), effort);
+        }
+        assert!(CustomOpenAiModel::from_wire_id("custom-astra-none").is_none());
+    }
 
     #[test]
     fn synthetic_access_only_accepts_loopback_but_managed_credentials_remain_fixed_route() {

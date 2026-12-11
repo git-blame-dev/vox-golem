@@ -7,10 +7,15 @@ pub enum InstantModel {
     LocalFast,
     LocalQuality,
     CustomSolLow,
+    CustomAstraLow,
     CustomSolMedium,
+    CustomAstraMedium,
     CustomSolHigh,
+    CustomAstraHigh,
     CustomSolXhigh,
+    CustomAstraXhigh,
     CustomSolMax,
+    CustomAstraMax,
     #[serde(alias = "CustomLuna56None")]
     CustomLunaNone,
     #[serde(alias = "CustomLunaLow")]
@@ -25,14 +30,24 @@ pub enum InstantModel {
     CustomLuna6Max,
     #[serde(rename = "opencode-sol-low")]
     OpenCodeSolLow,
+    #[serde(rename = "opencode-astra-low")]
+    OpenCodeAstraLow,
     #[serde(rename = "opencode-sol-medium")]
     OpenCodeSolMedium,
+    #[serde(rename = "opencode-astra-medium")]
+    OpenCodeAstraMedium,
     #[serde(rename = "opencode-sol-high")]
     OpenCodeSolHigh,
+    #[serde(rename = "opencode-astra-high")]
+    OpenCodeAstraHigh,
     #[serde(rename = "opencode-sol-xhigh")]
     OpenCodeSolXhigh,
+    #[serde(rename = "opencode-astra-xhigh")]
+    OpenCodeAstraXhigh,
     #[serde(rename = "opencode-sol-max")]
     OpenCodeSolMax,
+    #[serde(rename = "opencode-astra-max")]
+    OpenCodeAstraMax,
     #[serde(rename = "opencode-luna-none")]
     OpenCodeLunaNone,
     #[serde(rename = "opencode-luna-low")]
@@ -49,10 +64,15 @@ pub enum InstantModel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AgentModel {
     CustomSolLow,
+    CustomAstraLow,
     CustomSolMedium,
+    CustomAstraMedium,
     CustomSolHigh,
+    CustomAstraHigh,
     CustomSolXhigh,
+    CustomAstraXhigh,
     CustomSolMax,
+    CustomAstraMax,
     #[serde(alias = "CustomLunaLow")]
     CustomLuna6Low,
     #[serde(alias = "CustomLuna56Medium")]
@@ -65,14 +85,24 @@ pub enum AgentModel {
     CustomLuna6Max,
     #[serde(rename = "opencode-sol-low")]
     OpenCodeSolLow,
+    #[serde(rename = "opencode-astra-low")]
+    OpenCodeAstraLow,
     #[serde(rename = "opencode-sol-medium")]
     OpenCodeSolMedium,
+    #[serde(rename = "opencode-astra-medium")]
+    OpenCodeAstraMedium,
     #[serde(rename = "opencode-sol-high")]
     OpenCodeSolHigh,
+    #[serde(rename = "opencode-astra-high")]
+    OpenCodeAstraHigh,
     #[serde(rename = "opencode-sol-xhigh")]
     OpenCodeSolXhigh,
+    #[serde(rename = "opencode-astra-xhigh")]
+    OpenCodeAstraXhigh,
     #[serde(rename = "opencode-sol-max")]
     OpenCodeSolMax,
+    #[serde(rename = "opencode-astra-max")]
+    OpenCodeAstraMax,
     #[serde(rename = "opencode-luna-low")]
     OpenCodeLunaLow,
     #[serde(rename = "opencode-luna-medium")]
@@ -99,6 +129,11 @@ impl InstantModel {
             | Self::CustomSolHigh
             | Self::CustomSolXhigh
             | Self::CustomSolMax
+            | Self::CustomAstraLow
+            | Self::CustomAstraMedium
+            | Self::CustomAstraHigh
+            | Self::CustomAstraXhigh
+            | Self::CustomAstraMax
             | Self::CustomLunaNone
             | Self::CustomLuna6Low
             | Self::CustomLuna6Medium
@@ -110,6 +145,11 @@ impl InstantModel {
             | Self::OpenCodeSolHigh
             | Self::OpenCodeSolXhigh
             | Self::OpenCodeSolMax
+            | Self::OpenCodeAstraLow
+            | Self::OpenCodeAstraMedium
+            | Self::OpenCodeAstraHigh
+            | Self::OpenCodeAstraXhigh
+            | Self::OpenCodeAstraMax
             | Self::OpenCodeLunaNone
             | Self::OpenCodeLunaLow
             | Self::OpenCodeLunaMedium
@@ -127,6 +167,11 @@ impl AgentModel {
             | Self::CustomSolHigh
             | Self::CustomSolXhigh
             | Self::CustomSolMax
+            | Self::CustomAstraLow
+            | Self::CustomAstraMedium
+            | Self::CustomAstraHigh
+            | Self::CustomAstraXhigh
+            | Self::CustomAstraMax
             | Self::CustomLuna6Low
             | Self::CustomLuna6Medium
             | Self::CustomLuna6High
@@ -137,6 +182,11 @@ impl AgentModel {
             | Self::OpenCodeSolHigh
             | Self::OpenCodeSolXhigh
             | Self::OpenCodeSolMax
+            | Self::OpenCodeAstraLow
+            | Self::OpenCodeAstraMedium
+            | Self::OpenCodeAstraHigh
+            | Self::OpenCodeAstraXhigh
+            | Self::OpenCodeAstraMax
             | Self::OpenCodeLunaLow
             | Self::OpenCodeLunaMedium
             | Self::OpenCodeLunaHigh

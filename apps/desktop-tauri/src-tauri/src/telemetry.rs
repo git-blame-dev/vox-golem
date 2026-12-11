@@ -66,6 +66,8 @@ pub enum Model {
     GemmaQuality,
     #[serde(rename = "gpt-6.2-sol")]
     Sol,
+    #[serde(rename = "gpt-6.3-astra")]
+    Astra,
     #[serde(rename = "gpt-6-luna")]
     Luna6,
     #[serde(rename = "parakeet-v2-int8")]

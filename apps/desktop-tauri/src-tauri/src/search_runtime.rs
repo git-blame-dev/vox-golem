@@ -106,6 +106,11 @@ pub(super) fn native_search_eligible(policy: &AssistantPolicy) -> bool {
             | InstantModel::CustomSolHigh
             | InstantModel::CustomSolXhigh
             | InstantModel::CustomSolMax
+            | InstantModel::CustomAstraLow
+            | InstantModel::CustomAstraMedium
+            | InstantModel::CustomAstraHigh
+            | InstantModel::CustomAstraXhigh
+            | InstantModel::CustomAstraMax
             | InstantModel::CustomLunaNone
             | InstantModel::CustomLuna6Low
             | InstantModel::CustomLuna6Medium
@@ -120,6 +125,11 @@ pub(super) fn native_search_eligible(policy: &AssistantPolicy) -> bool {
                 | AgentModel::OpenCodeSolHigh
                 | AgentModel::OpenCodeSolXhigh
                 | AgentModel::OpenCodeSolMax
+                | AgentModel::OpenCodeAstraLow
+                | AgentModel::OpenCodeAstraMedium
+                | AgentModel::OpenCodeAstraHigh
+                | AgentModel::OpenCodeAstraXhigh
+                | AgentModel::OpenCodeAstraMax
                 | AgentModel::OpenCodeLunaLow
                 | AgentModel::OpenCodeLunaMedium
                 | AgentModel::OpenCodeLunaHigh

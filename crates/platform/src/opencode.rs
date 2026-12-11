@@ -69,10 +69,15 @@ pub enum OpencodePromptError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpencodeModel {
     Gpt6SolLow,
+    Gpt6AstraLow,
     Gpt6SolMedium,
+    Gpt6AstraMedium,
     Gpt6SolHigh,
+    Gpt6AstraHigh,
     Gpt6SolXhigh,
+    Gpt6AstraXhigh,
     Gpt6SolMax,
+    Gpt6AstraMax,
     Gpt6LunaNone,
     Gpt6LunaLow,
     Gpt6LunaMedium,
@@ -89,6 +94,11 @@ impl OpencodeModel {
             | Self::Gpt6SolHigh
             | Self::Gpt6SolXhigh
             | Self::Gpt6SolMax => "gpt-6.2-sol",
+            Self::Gpt6AstraLow
+            | Self::Gpt6AstraMedium
+            | Self::Gpt6AstraHigh
+            | Self::Gpt6AstraXhigh
+            | Self::Gpt6AstraMax => "gpt-6.3-astra",
             Self::Gpt6LunaNone
             | Self::Gpt6LunaLow
             | Self::Gpt6LunaMedium
@@ -104,11 +114,11 @@ impl OpencodeModel {
 
     fn variant(self) -> &'static str {
         match self {
-            Self::Gpt6SolLow | Self::Gpt6LunaLow => "low",
-            Self::Gpt6SolMedium | Self::Gpt6LunaMedium => "medium",
-            Self::Gpt6SolHigh | Self::Gpt6LunaHigh => "high",
-            Self::Gpt6SolXhigh | Self::Gpt6LunaXhigh => "xhigh",
-            Self::Gpt6SolMax | Self::Gpt6LunaMax => "max",
+            Self::Gpt6SolLow | Self::Gpt6AstraLow | Self::Gpt6LunaLow => "low",
+            Self::Gpt6SolMedium | Self::Gpt6AstraMedium | Self::Gpt6LunaMedium => "medium",
+            Self::Gpt6SolHigh | Self::Gpt6AstraHigh | Self::Gpt6LunaHigh => "high",
+            Self::Gpt6SolXhigh | Self::Gpt6AstraXhigh | Self::Gpt6LunaXhigh => "xhigh",
+            Self::Gpt6SolMax | Self::Gpt6AstraMax | Self::Gpt6LunaMax => "max",
             Self::Gpt6LunaNone => "none",
         }
     }
@@ -1864,6 +1874,26 @@ mod tests {
             Err(OpencodeServerError::Io(ref error))
                 if error.kind() == std::io::ErrorKind::Interrupted
         ));
+    }
+
+    #[test]
+    fn astra_request_uses_selected_variant() {
+        for (model, effort) in [
+            (OpencodeModel::Gpt6AstraLow, "low"),
+            (OpencodeModel::Gpt6AstraMedium, "medium"),
+            (OpencodeModel::Gpt6AstraHigh, "high"),
+            (OpencodeModel::Gpt6AstraXhigh, "xhigh"),
+            (OpencodeModel::Gpt6AstraMax, "max"),
+        ] {
+            assert_eq!(
+                model.request_fields(),
+                serde_json::json!({
+                    "providerID": "openai",
+                    "modelID": "gpt-6.3-astra",
+                })
+            );
+            assert_eq!(model.variant(), effort);
+        }
     }
 
     #[test]

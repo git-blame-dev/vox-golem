@@ -372,10 +372,15 @@ pub enum InstantModelChoice {
     LocalFast,
     LocalQuality,
     CustomSolLow,
+    CustomAstraLow,
     CustomSolMedium,
+    CustomAstraMedium,
     CustomSolHigh,
+    CustomAstraHigh,
     CustomSolXhigh,
+    CustomAstraXhigh,
     CustomSolMax,
+    CustomAstraMax,
     #[serde(alias = "custom-luna56-none")]
     CustomLunaNone,
     #[serde(alias = "custom-luna-low")]
@@ -390,14 +395,24 @@ pub enum InstantModelChoice {
     CustomLuna6Max,
     #[serde(rename = "opencode-sol-low")]
     OpenCodeSolLow,
+    #[serde(rename = "opencode-astra-low")]
+    OpenCodeAstraLow,
     #[serde(rename = "opencode-sol-medium")]
     OpenCodeSolMedium,
+    #[serde(rename = "opencode-astra-medium")]
+    OpenCodeAstraMedium,
     #[serde(rename = "opencode-sol-high")]
     OpenCodeSolHigh,
+    #[serde(rename = "opencode-astra-high")]
+    OpenCodeAstraHigh,
     #[serde(rename = "opencode-sol-xhigh")]
     OpenCodeSolXhigh,
+    #[serde(rename = "opencode-astra-xhigh")]
+    OpenCodeAstraXhigh,
     #[serde(rename = "opencode-sol-max")]
     OpenCodeSolMax,
+    #[serde(rename = "opencode-astra-max")]
+    OpenCodeAstraMax,
     #[serde(rename = "opencode-luna-none")]
     OpenCodeLunaNone,
     #[serde(rename = "opencode-luna-low")]
@@ -413,14 +428,19 @@ pub enum InstantModelChoice {
 }
 
 impl InstantModelChoice {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 34] = [
         Self::LocalFast,
         Self::LocalQuality,
         Self::CustomSolLow,
+        Self::CustomAstraLow,
         Self::CustomSolMedium,
+        Self::CustomAstraMedium,
         Self::CustomSolHigh,
+        Self::CustomAstraHigh,
         Self::CustomSolXhigh,
+        Self::CustomAstraXhigh,
         Self::CustomSolMax,
+        Self::CustomAstraMax,
         Self::CustomLunaNone,
         Self::CustomLuna6Low,
         Self::CustomLuna6Medium,
@@ -428,10 +448,15 @@ impl InstantModelChoice {
         Self::CustomLuna6Xhigh,
         Self::CustomLuna6Max,
         Self::OpenCodeSolLow,
+        Self::OpenCodeAstraLow,
         Self::OpenCodeSolMedium,
+        Self::OpenCodeAstraMedium,
         Self::OpenCodeSolHigh,
+        Self::OpenCodeAstraHigh,
         Self::OpenCodeSolXhigh,
+        Self::OpenCodeAstraXhigh,
         Self::OpenCodeSolMax,
+        Self::OpenCodeAstraMax,
         Self::OpenCodeLunaNone,
         Self::OpenCodeLunaLow,
         Self::OpenCodeLunaMedium,
@@ -445,10 +470,15 @@ impl InstantModelChoice {
             Self::LocalFast => "local-fast",
             Self::LocalQuality => "local-quality",
             Self::CustomSolLow => "custom-sol-low",
+            Self::CustomAstraLow => "custom-astra-low",
             Self::CustomSolMedium => "custom-sol-medium",
+            Self::CustomAstraMedium => "custom-astra-medium",
             Self::CustomSolHigh => "custom-sol-high",
+            Self::CustomAstraHigh => "custom-astra-high",
             Self::CustomSolXhigh => "custom-sol-xhigh",
+            Self::CustomAstraXhigh => "custom-astra-xhigh",
             Self::CustomSolMax => "custom-sol-max",
+            Self::CustomAstraMax => "custom-astra-max",
             Self::CustomLunaNone => "custom-luna-none",
             Self::CustomLuna6Low => "custom-luna6-low",
             Self::CustomLuna6Medium => "custom-luna6-medium",
@@ -456,10 +486,15 @@ impl InstantModelChoice {
             Self::CustomLuna6Xhigh => "custom-luna6-xhigh",
             Self::CustomLuna6Max => "custom-luna6-max",
             Self::OpenCodeSolLow => "opencode-sol-low",
+            Self::OpenCodeAstraLow => "opencode-astra-low",
             Self::OpenCodeSolMedium => "opencode-sol-medium",
+            Self::OpenCodeAstraMedium => "opencode-astra-medium",
             Self::OpenCodeSolHigh => "opencode-sol-high",
+            Self::OpenCodeAstraHigh => "opencode-astra-high",
             Self::OpenCodeSolXhigh => "opencode-sol-xhigh",
+            Self::OpenCodeAstraXhigh => "opencode-astra-xhigh",
             Self::OpenCodeSolMax => "opencode-sol-max",
+            Self::OpenCodeAstraMax => "opencode-astra-max",
             Self::OpenCodeLunaNone => "opencode-luna-none",
             Self::OpenCodeLunaLow => "opencode-luna-low",
             Self::OpenCodeLunaMedium => "opencode-luna-medium",
@@ -478,6 +513,11 @@ impl InstantModelChoice {
             | Self::CustomSolHigh
             | Self::CustomSolXhigh
             | Self::CustomSolMax
+            | Self::CustomAstraLow
+            | Self::CustomAstraMedium
+            | Self::CustomAstraHigh
+            | Self::CustomAstraXhigh
+            | Self::CustomAstraMax
             | Self::CustomLunaNone
             | Self::CustomLuna6Low
             | Self::CustomLuna6Medium
@@ -489,6 +529,11 @@ impl InstantModelChoice {
             | Self::OpenCodeSolHigh
             | Self::OpenCodeSolXhigh
             | Self::OpenCodeSolMax
+            | Self::OpenCodeAstraLow
+            | Self::OpenCodeAstraMedium
+            | Self::OpenCodeAstraHigh
+            | Self::OpenCodeAstraXhigh
+            | Self::OpenCodeAstraMax
             | Self::OpenCodeLunaNone
             | Self::OpenCodeLunaLow
             | Self::OpenCodeLunaMedium
@@ -503,10 +548,15 @@ impl InstantModelChoice {
             Self::LocalFast => "Local: Fast",
             Self::LocalQuality => "Local: Quality",
             Self::CustomSolLow => "Custom: GPT-6.2 Sol Low",
+            Self::CustomAstraLow => "Custom: GPT-6.3 Astra Low",
             Self::CustomSolMedium => "Custom: GPT-6.2 Sol Medium",
+            Self::CustomAstraMedium => "Custom: GPT-6.3 Astra Medium",
             Self::CustomSolHigh => "Custom: GPT-6.2 Sol High",
+            Self::CustomAstraHigh => "Custom: GPT-6.3 Astra High",
             Self::CustomSolXhigh => "Custom: GPT-6.2 Sol X-High",
+            Self::CustomAstraXhigh => "Custom: GPT-6.3 Astra X-High",
             Self::CustomSolMax => "Custom: GPT-6.2 Sol Max",
+            Self::CustomAstraMax => "Custom: GPT-6.3 Astra Max",
             Self::CustomLunaNone => "Custom: GPT-6 Luna None",
             Self::CustomLuna6Low => "Custom: GPT-6 Luna Low",
             Self::CustomLuna6Medium => "Custom: GPT-6 Luna Medium",
@@ -514,10 +564,15 @@ impl InstantModelChoice {
             Self::CustomLuna6Xhigh => "Custom: GPT-6 Luna X-High",
             Self::CustomLuna6Max => "Custom: GPT-6 Luna Max",
             Self::OpenCodeSolLow => "OpenCode: GPT-6.2 Sol Low",
+            Self::OpenCodeAstraLow => "OpenCode: GPT-6.3 Astra Low",
             Self::OpenCodeSolMedium => "OpenCode: GPT-6.2 Sol Medium",
+            Self::OpenCodeAstraMedium => "OpenCode: GPT-6.3 Astra Medium",
             Self::OpenCodeSolHigh => "OpenCode: GPT-6.2 Sol High",
+            Self::OpenCodeAstraHigh => "OpenCode: GPT-6.3 Astra High",
             Self::OpenCodeSolXhigh => "OpenCode: GPT-6.2 Sol X-High",
+            Self::OpenCodeAstraXhigh => "OpenCode: GPT-6.3 Astra X-High",
             Self::OpenCodeSolMax => "OpenCode: GPT-6.2 Sol Max",
+            Self::OpenCodeAstraMax => "OpenCode: GPT-6.3 Astra Max",
             Self::OpenCodeLunaNone => "OpenCode: GPT-6 Luna None",
             Self::OpenCodeLunaLow => "OpenCode: GPT-6 Luna Low",
             Self::OpenCodeLunaMedium => "OpenCode: GPT-6 Luna Medium",
@@ -532,10 +587,15 @@ impl InstantModelChoice {
 #[serde(rename_all = "kebab-case")]
 pub enum AgentModelChoice {
     CustomSolLow,
+    CustomAstraLow,
     CustomSolMedium,
+    CustomAstraMedium,
     CustomSolHigh,
+    CustomAstraHigh,
     CustomSolXhigh,
+    CustomAstraXhigh,
     CustomSolMax,
+    CustomAstraMax,
     #[serde(alias = "custom-luna-low")]
     CustomLuna6Low,
     #[serde(alias = "custom-luna56-medium")]
@@ -548,14 +608,24 @@ pub enum AgentModelChoice {
     CustomLuna6Max,
     #[serde(rename = "opencode-sol-low")]
     OpenCodeSolLow,
+    #[serde(rename = "opencode-astra-low")]
+    OpenCodeAstraLow,
     #[serde(rename = "opencode-sol-medium")]
     OpenCodeSolMedium,
+    #[serde(rename = "opencode-astra-medium")]
+    OpenCodeAstraMedium,
     #[serde(rename = "opencode-sol-high")]
     OpenCodeSolHigh,
+    #[serde(rename = "opencode-astra-high")]
+    OpenCodeAstraHigh,
     #[serde(rename = "opencode-sol-xhigh")]
     OpenCodeSolXhigh,
+    #[serde(rename = "opencode-astra-xhigh")]
+    OpenCodeAstraXhigh,
     #[serde(rename = "opencode-sol-max")]
     OpenCodeSolMax,
+    #[serde(rename = "opencode-astra-max")]
+    OpenCodeAstraMax,
     #[serde(rename = "opencode-luna-low")]
     OpenCodeLunaLow,
     #[serde(rename = "opencode-luna-medium")]
@@ -576,6 +646,11 @@ impl AgentModelChoice {
             | Self::CustomSolHigh
             | Self::CustomSolXhigh
             | Self::CustomSolMax
+            | Self::CustomAstraLow
+            | Self::CustomAstraMedium
+            | Self::CustomAstraHigh
+            | Self::CustomAstraXhigh
+            | Self::CustomAstraMax
             | Self::CustomLuna6Low
             | Self::CustomLuna6Medium
             | Self::CustomLuna6High
@@ -586,6 +661,11 @@ impl AgentModelChoice {
             | Self::OpenCodeSolHigh
             | Self::OpenCodeSolXhigh
             | Self::OpenCodeSolMax
+            | Self::OpenCodeAstraLow
+            | Self::OpenCodeAstraMedium
+            | Self::OpenCodeAstraHigh
+            | Self::OpenCodeAstraXhigh
+            | Self::OpenCodeAstraMax
             | Self::OpenCodeLunaLow
             | Self::OpenCodeLunaMedium
             | Self::OpenCodeLunaHigh
@@ -938,10 +1018,15 @@ impl From<assistant::InstantModel> for InstantModelChoice {
             assistant::InstantModel::LocalFast => Self::LocalFast,
             assistant::InstantModel::LocalQuality => Self::LocalQuality,
             assistant::InstantModel::CustomSolLow => Self::CustomSolLow,
+            assistant::InstantModel::CustomAstraLow => Self::CustomAstraLow,
             assistant::InstantModel::CustomSolMedium => Self::CustomSolMedium,
+            assistant::InstantModel::CustomAstraMedium => Self::CustomAstraMedium,
             assistant::InstantModel::CustomSolHigh => Self::CustomSolHigh,
+            assistant::InstantModel::CustomAstraHigh => Self::CustomAstraHigh,
             assistant::InstantModel::CustomSolXhigh => Self::CustomSolXhigh,
+            assistant::InstantModel::CustomAstraXhigh => Self::CustomAstraXhigh,
             assistant::InstantModel::CustomSolMax => Self::CustomSolMax,
+            assistant::InstantModel::CustomAstraMax => Self::CustomAstraMax,
             assistant::InstantModel::CustomLunaNone => Self::CustomLunaNone,
             assistant::InstantModel::CustomLuna6Low => Self::CustomLuna6Low,
             assistant::InstantModel::CustomLuna6Medium => Self::CustomLuna6Medium,
@@ -949,10 +1034,15 @@ impl From<assistant::InstantModel> for InstantModelChoice {
             assistant::InstantModel::CustomLuna6Xhigh => Self::CustomLuna6Xhigh,
             assistant::InstantModel::CustomLuna6Max => Self::CustomLuna6Max,
             assistant::InstantModel::OpenCodeSolLow => Self::OpenCodeSolLow,
+            assistant::InstantModel::OpenCodeAstraLow => Self::OpenCodeAstraLow,
             assistant::InstantModel::OpenCodeSolMedium => Self::OpenCodeSolMedium,
+            assistant::InstantModel::OpenCodeAstraMedium => Self::OpenCodeAstraMedium,
             assistant::InstantModel::OpenCodeSolHigh => Self::OpenCodeSolHigh,
+            assistant::InstantModel::OpenCodeAstraHigh => Self::OpenCodeAstraHigh,
             assistant::InstantModel::OpenCodeSolXhigh => Self::OpenCodeSolXhigh,
+            assistant::InstantModel::OpenCodeAstraXhigh => Self::OpenCodeAstraXhigh,
             assistant::InstantModel::OpenCodeSolMax => Self::OpenCodeSolMax,
+            assistant::InstantModel::OpenCodeAstraMax => Self::OpenCodeAstraMax,
             assistant::InstantModel::OpenCodeLunaNone => Self::OpenCodeLunaNone,
             assistant::InstantModel::OpenCodeLunaLow => Self::OpenCodeLunaLow,
             assistant::InstantModel::OpenCodeLunaMedium => Self::OpenCodeLunaMedium,
@@ -969,10 +1059,15 @@ impl From<InstantModelChoice> for assistant::InstantModel {
             InstantModelChoice::LocalFast => Self::LocalFast,
             InstantModelChoice::LocalQuality => Self::LocalQuality,
             InstantModelChoice::CustomSolLow => Self::CustomSolLow,
+            InstantModelChoice::CustomAstraLow => Self::CustomAstraLow,
             InstantModelChoice::CustomSolMedium => Self::CustomSolMedium,
+            InstantModelChoice::CustomAstraMedium => Self::CustomAstraMedium,
             InstantModelChoice::CustomSolHigh => Self::CustomSolHigh,
+            InstantModelChoice::CustomAstraHigh => Self::CustomAstraHigh,
             InstantModelChoice::CustomSolXhigh => Self::CustomSolXhigh,
+            InstantModelChoice::CustomAstraXhigh => Self::CustomAstraXhigh,
             InstantModelChoice::CustomSolMax => Self::CustomSolMax,
+            InstantModelChoice::CustomAstraMax => Self::CustomAstraMax,
             InstantModelChoice::CustomLunaNone => Self::CustomLunaNone,
             InstantModelChoice::CustomLuna6Low => Self::CustomLuna6Low,
             InstantModelChoice::CustomLuna6Medium => Self::CustomLuna6Medium,
@@ -980,10 +1075,15 @@ impl From<InstantModelChoice> for assistant::InstantModel {
             InstantModelChoice::CustomLuna6Xhigh => Self::CustomLuna6Xhigh,
             InstantModelChoice::CustomLuna6Max => Self::CustomLuna6Max,
             InstantModelChoice::OpenCodeSolLow => Self::OpenCodeSolLow,
+            InstantModelChoice::OpenCodeAstraLow => Self::OpenCodeAstraLow,
             InstantModelChoice::OpenCodeSolMedium => Self::OpenCodeSolMedium,
+            InstantModelChoice::OpenCodeAstraMedium => Self::OpenCodeAstraMedium,
             InstantModelChoice::OpenCodeSolHigh => Self::OpenCodeSolHigh,
+            InstantModelChoice::OpenCodeAstraHigh => Self::OpenCodeAstraHigh,
             InstantModelChoice::OpenCodeSolXhigh => Self::OpenCodeSolXhigh,
+            InstantModelChoice::OpenCodeAstraXhigh => Self::OpenCodeAstraXhigh,
             InstantModelChoice::OpenCodeSolMax => Self::OpenCodeSolMax,
+            InstantModelChoice::OpenCodeAstraMax => Self::OpenCodeAstraMax,
             InstantModelChoice::OpenCodeLunaNone => Self::OpenCodeLunaNone,
             InstantModelChoice::OpenCodeLunaLow => Self::OpenCodeLunaLow,
             InstantModelChoice::OpenCodeLunaMedium => Self::OpenCodeLunaMedium,
@@ -997,20 +1097,30 @@ impl From<assistant::AgentModel> for AgentModelChoice {
     fn from(v: assistant::AgentModel) -> Self {
         match v {
             assistant::AgentModel::CustomSolLow => Self::CustomSolLow,
+            assistant::AgentModel::CustomAstraLow => Self::CustomAstraLow,
             assistant::AgentModel::CustomSolMedium => Self::CustomSolMedium,
+            assistant::AgentModel::CustomAstraMedium => Self::CustomAstraMedium,
             assistant::AgentModel::CustomSolHigh => Self::CustomSolHigh,
+            assistant::AgentModel::CustomAstraHigh => Self::CustomAstraHigh,
             assistant::AgentModel::CustomSolXhigh => Self::CustomSolXhigh,
+            assistant::AgentModel::CustomAstraXhigh => Self::CustomAstraXhigh,
             assistant::AgentModel::CustomSolMax => Self::CustomSolMax,
+            assistant::AgentModel::CustomAstraMax => Self::CustomAstraMax,
             assistant::AgentModel::CustomLuna6Low => Self::CustomLuna6Low,
             assistant::AgentModel::CustomLuna6Medium => Self::CustomLuna6Medium,
             assistant::AgentModel::CustomLuna6High => Self::CustomLuna6High,
             assistant::AgentModel::CustomLuna6Xhigh => Self::CustomLuna6Xhigh,
             assistant::AgentModel::CustomLuna6Max => Self::CustomLuna6Max,
             assistant::AgentModel::OpenCodeSolLow => Self::OpenCodeSolLow,
+            assistant::AgentModel::OpenCodeAstraLow => Self::OpenCodeAstraLow,
             assistant::AgentModel::OpenCodeSolMedium => Self::OpenCodeSolMedium,
+            assistant::AgentModel::OpenCodeAstraMedium => Self::OpenCodeAstraMedium,
             assistant::AgentModel::OpenCodeSolHigh => Self::OpenCodeSolHigh,
+            assistant::AgentModel::OpenCodeAstraHigh => Self::OpenCodeAstraHigh,
             assistant::AgentModel::OpenCodeSolXhigh => Self::OpenCodeSolXhigh,
+            assistant::AgentModel::OpenCodeAstraXhigh => Self::OpenCodeAstraXhigh,
             assistant::AgentModel::OpenCodeSolMax => Self::OpenCodeSolMax,
+            assistant::AgentModel::OpenCodeAstraMax => Self::OpenCodeAstraMax,
             assistant::AgentModel::OpenCodeLunaLow => Self::OpenCodeLunaLow,
             assistant::AgentModel::OpenCodeLunaMedium => Self::OpenCodeLunaMedium,
             assistant::AgentModel::OpenCodeLunaHigh => Self::OpenCodeLunaHigh,
@@ -1024,20 +1134,30 @@ impl From<AgentModelChoice> for assistant::AgentModel {
     fn from(choice: AgentModelChoice) -> Self {
         match choice {
             AgentModelChoice::CustomSolLow => Self::CustomSolLow,
+            AgentModelChoice::CustomAstraLow => Self::CustomAstraLow,
             AgentModelChoice::CustomSolMedium => Self::CustomSolMedium,
+            AgentModelChoice::CustomAstraMedium => Self::CustomAstraMedium,
             AgentModelChoice::CustomSolHigh => Self::CustomSolHigh,
+            AgentModelChoice::CustomAstraHigh => Self::CustomAstraHigh,
             AgentModelChoice::CustomSolXhigh => Self::CustomSolXhigh,
+            AgentModelChoice::CustomAstraXhigh => Self::CustomAstraXhigh,
             AgentModelChoice::CustomSolMax => Self::CustomSolMax,
+            AgentModelChoice::CustomAstraMax => Self::CustomAstraMax,
             AgentModelChoice::CustomLuna6Low => Self::CustomLuna6Low,
             AgentModelChoice::CustomLuna6Medium => Self::CustomLuna6Medium,
             AgentModelChoice::CustomLuna6High => Self::CustomLuna6High,
             AgentModelChoice::CustomLuna6Xhigh => Self::CustomLuna6Xhigh,
             AgentModelChoice::CustomLuna6Max => Self::CustomLuna6Max,
             AgentModelChoice::OpenCodeSolLow => Self::OpenCodeSolLow,
+            AgentModelChoice::OpenCodeAstraLow => Self::OpenCodeAstraLow,
             AgentModelChoice::OpenCodeSolMedium => Self::OpenCodeSolMedium,
+            AgentModelChoice::OpenCodeAstraMedium => Self::OpenCodeAstraMedium,
             AgentModelChoice::OpenCodeSolHigh => Self::OpenCodeSolHigh,
+            AgentModelChoice::OpenCodeAstraHigh => Self::OpenCodeAstraHigh,
             AgentModelChoice::OpenCodeSolXhigh => Self::OpenCodeSolXhigh,
+            AgentModelChoice::OpenCodeAstraXhigh => Self::OpenCodeAstraXhigh,
             AgentModelChoice::OpenCodeSolMax => Self::OpenCodeSolMax,
+            AgentModelChoice::OpenCodeAstraMax => Self::OpenCodeAstraMax,
             AgentModelChoice::OpenCodeLunaLow => Self::OpenCodeLunaLow,
             AgentModelChoice::OpenCodeLunaMedium => Self::OpenCodeLunaMedium,
             AgentModelChoice::OpenCodeLunaHigh => Self::OpenCodeLunaHigh,
@@ -1430,9 +1550,21 @@ mod tests {
                 "custom_provider",
             ),
             (
+                Wire::CustomAstraLow,
+                Domain::CustomAstraLow,
+                "custom-astra-low",
+                "custom_provider",
+            ),
+            (
                 Wire::CustomSolMedium,
                 Domain::CustomSolMedium,
                 "custom-sol-medium",
+                "custom_provider",
+            ),
+            (
+                Wire::CustomAstraMedium,
+                Domain::CustomAstraMedium,
+                "custom-astra-medium",
                 "custom_provider",
             ),
             (
@@ -1442,15 +1574,33 @@ mod tests {
                 "custom_provider",
             ),
             (
+                Wire::CustomAstraHigh,
+                Domain::CustomAstraHigh,
+                "custom-astra-high",
+                "custom_provider",
+            ),
+            (
                 Wire::CustomSolXhigh,
                 Domain::CustomSolXhigh,
                 "custom-sol-xhigh",
                 "custom_provider",
             ),
             (
+                Wire::CustomAstraXhigh,
+                Domain::CustomAstraXhigh,
+                "custom-astra-xhigh",
+                "custom_provider",
+            ),
+            (
                 Wire::CustomSolMax,
                 Domain::CustomSolMax,
                 "custom-sol-max",
+                "custom_provider",
+            ),
+            (
+                Wire::CustomAstraMax,
+                Domain::CustomAstraMax,
+                "custom-astra-max",
                 "custom_provider",
             ),
             (
@@ -1496,9 +1646,21 @@ mod tests {
                 "opencode",
             ),
             (
+                Wire::OpenCodeAstraLow,
+                Domain::OpenCodeAstraLow,
+                "opencode-astra-low",
+                "opencode",
+            ),
+            (
                 Wire::OpenCodeSolMedium,
                 Domain::OpenCodeSolMedium,
                 "opencode-sol-medium",
+                "opencode",
+            ),
+            (
+                Wire::OpenCodeAstraMedium,
+                Domain::OpenCodeAstraMedium,
+                "opencode-astra-medium",
                 "opencode",
             ),
             (
@@ -1508,15 +1670,33 @@ mod tests {
                 "opencode",
             ),
             (
+                Wire::OpenCodeAstraHigh,
+                Domain::OpenCodeAstraHigh,
+                "opencode-astra-high",
+                "opencode",
+            ),
+            (
                 Wire::OpenCodeSolXhigh,
                 Domain::OpenCodeSolXhigh,
                 "opencode-sol-xhigh",
                 "opencode",
             ),
             (
+                Wire::OpenCodeAstraXhigh,
+                Domain::OpenCodeAstraXhigh,
+                "opencode-astra-xhigh",
+                "opencode",
+            ),
+            (
                 Wire::OpenCodeSolMax,
                 Domain::OpenCodeSolMax,
                 "opencode-sol-max",
+                "opencode",
+            ),
+            (
+                Wire::OpenCodeAstraMax,
+                Domain::OpenCodeAstraMax,
+                "opencode-astra-max",
                 "opencode",
             ),
             (

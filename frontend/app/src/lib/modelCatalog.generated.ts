@@ -91,6 +91,61 @@ export const MODEL_CATALOG = [
     "supportsFast": true
   },
   {
+    "agent": true,
+    "effort": "low",
+    "familyId": "custom-astra",
+    "familyLabel": "Custom: GPT-6.3 Astra",
+    "id": "custom-astra-low",
+    "label": "Custom: GPT-6.3 Astra Low",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
+    "supportsFast": true
+  },
+  {
+    "agent": true,
+    "effort": "medium",
+    "familyId": "custom-astra",
+    "familyLabel": "Custom: GPT-6.3 Astra",
+    "id": "custom-astra-medium",
+    "label": "Custom: GPT-6.3 Astra Medium",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
+    "supportsFast": true
+  },
+  {
+    "agent": true,
+    "effort": "high",
+    "familyId": "custom-astra",
+    "familyLabel": "Custom: GPT-6.3 Astra",
+    "id": "custom-astra-high",
+    "label": "Custom: GPT-6.3 Astra High",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
+    "supportsFast": true
+  },
+  {
+    "agent": true,
+    "effort": "xhigh",
+    "familyId": "custom-astra",
+    "familyLabel": "Custom: GPT-6.3 Astra",
+    "id": "custom-astra-xhigh",
+    "label": "Custom: GPT-6.3 Astra X-High",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
+    "supportsFast": true
+  },
+  {
+    "agent": true,
+    "effort": "max",
+    "familyId": "custom-astra",
+    "familyLabel": "Custom: GPT-6.3 Astra",
+    "id": "custom-astra-max",
+    "label": "Custom: GPT-6.3 Astra Max",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
+    "supportsFast": true
+  },
+  {
     "agent": false,
     "effort": "none",
     "familyId": "custom-luna6",
@@ -209,6 +264,61 @@ export const MODEL_CATALOG = [
     "label": "OpenCode: GPT-6.2 Sol Max",
     "preview": false,
     "shortFamilyLabel": "GPT-6.2 Sol",
+    "supportsFast": false
+  },
+  {
+    "agent": true,
+    "effort": "low",
+    "familyId": "opencode-astra",
+    "familyLabel": "OpenCode: GPT-6.3 Astra",
+    "id": "opencode-astra-low",
+    "label": "OpenCode: GPT-6.3 Astra Low",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
+    "supportsFast": false
+  },
+  {
+    "agent": true,
+    "effort": "medium",
+    "familyId": "opencode-astra",
+    "familyLabel": "OpenCode: GPT-6.3 Astra",
+    "id": "opencode-astra-medium",
+    "label": "OpenCode: GPT-6.3 Astra Medium",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
+    "supportsFast": false
+  },
+  {
+    "agent": true,
+    "effort": "high",
+    "familyId": "opencode-astra",
+    "familyLabel": "OpenCode: GPT-6.3 Astra",
+    "id": "opencode-astra-high",
+    "label": "OpenCode: GPT-6.3 Astra High",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
+    "supportsFast": false
+  },
+  {
+    "agent": true,
+    "effort": "xhigh",
+    "familyId": "opencode-astra",
+    "familyLabel": "OpenCode: GPT-6.3 Astra",
+    "id": "opencode-astra-xhigh",
+    "label": "OpenCode: GPT-6.3 Astra X-High",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
+    "supportsFast": false
+  },
+  {
+    "agent": true,
+    "effort": "max",
+    "familyId": "opencode-astra",
+    "familyLabel": "OpenCode: GPT-6.3 Astra",
+    "id": "opencode-astra-max",
+    "label": "OpenCode: GPT-6.3 Astra Max",
+    "preview": false,
+    "shortFamilyLabel": "GPT-6.3 Astra",
     "supportsFast": false
   },
   {

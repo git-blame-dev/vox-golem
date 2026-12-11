@@ -273,6 +273,7 @@ class AssistantEngineTest {
     @Test fun androidModelAliasesContainOnlyCustomNanoAndAgy() {
         val expectedCustom = setOf(
             "custom-sol-low", "custom-sol-medium", "custom-sol-high", "custom-sol-xhigh", "custom-sol-max",
+            "custom-astra-low", "custom-astra-medium", "custom-astra-high", "custom-astra-xhigh", "custom-astra-max",
             "custom-luna-none", "custom-luna6-low", "custom-luna6-medium", "custom-luna6-high", "custom-luna6-xhigh", "custom-luna6-max",
         )
         val expectedOptional = setOf(

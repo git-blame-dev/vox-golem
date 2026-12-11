@@ -295,8 +295,9 @@ class AssistantDiagnosticJournal(
             "agy-flash-none", "gemini-3.8-flash-none", "agy-flash-low", "gemini-3.8-flash-low",
             "agy-flash-medium", "gemini-3.8-flash-medium", "agy-flash-high", "gemini-3.8-flash-high", "3.8-flash-high",
             "custom-sol-low", "custom-sol-medium", "custom-sol-high", "custom-sol-xhigh", "custom-sol-max", "custom-sol-none",
+            "custom-astra-low", "custom-astra-medium", "custom-astra-high", "custom-astra-xhigh", "custom-astra-max",
             "custom-luna-none", "custom-luna6-low", "custom-luna6-medium", "custom-luna6-high", "custom-luna6-xhigh", "custom-luna6-max",
-            "local-fast", "gpt-6.2-sol", "gpt-6-luna",
+            "local-fast", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna",
         )
         @Volatile private var instance: AssistantDiagnosticJournal? = null
         fun forContext(context: Context): AssistantDiagnosticJournal = instance ?: synchronized(this) {

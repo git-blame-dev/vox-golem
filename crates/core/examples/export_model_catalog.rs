@@ -36,7 +36,7 @@ mod tests {
         let catalog = model_catalog();
         let ids: std::collections::HashSet<_> = catalog.iter().map(|m| m.id).collect();
         assert_eq!(ids.len(), catalog.len());
-        assert_eq!(catalog.len(), 38);
+        assert_eq!(catalog.len(), 48);
         for choice in InstantModelChoice::ALL {
             assert!(ids.contains(choice.as_str()));
             let descriptor = catalog
