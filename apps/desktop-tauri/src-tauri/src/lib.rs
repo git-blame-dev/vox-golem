@@ -5436,6 +5436,11 @@ impl DesktopConversationRuntime {
                 | voxgolem_core::assistant::InstantModel::OpenCodeSolHigh
                 | voxgolem_core::assistant::InstantModel::OpenCodeSolXhigh
                 | voxgolem_core::assistant::InstantModel::OpenCodeSolMax
+                | voxgolem_core::assistant::InstantModel::OpenCodeAstraLow
+                | voxgolem_core::assistant::InstantModel::OpenCodeAstraMedium
+                | voxgolem_core::assistant::InstantModel::OpenCodeAstraHigh
+                | voxgolem_core::assistant::InstantModel::OpenCodeAstraXhigh
+                | voxgolem_core::assistant::InstantModel::OpenCodeAstraMax
                 | voxgolem_core::assistant::InstantModel::OpenCodeLunaNone
                 | voxgolem_core::assistant::InstantModel::OpenCodeLunaLow
                 | voxgolem_core::assistant::InstantModel::OpenCodeLunaMedium
@@ -8450,6 +8455,15 @@ fn instant_telemetry_identity(
             telemetry::Model::Sol,
             telemetry::InferenceProvider::Remote,
         ),
+        InstantModel::CustomAstraLow
+        | InstantModel::CustomAstraMedium
+        | InstantModel::CustomAstraHigh
+        | InstantModel::CustomAstraXhigh
+        | InstantModel::CustomAstraMax => (
+            telemetry::Provider::Custom,
+            telemetry::Model::Astra,
+            telemetry::InferenceProvider::Remote,
+        ),
         InstantModel::CustomLunaNone
         | InstantModel::CustomLuna6Low
         | InstantModel::CustomLuna6Medium
@@ -8467,6 +8481,15 @@ fn instant_telemetry_identity(
         | InstantModel::OpenCodeSolMax => (
             telemetry::Provider::OpenCode,
             telemetry::Model::Sol,
+            telemetry::InferenceProvider::Remote,
+        ),
+        InstantModel::OpenCodeAstraLow
+        | InstantModel::OpenCodeAstraMedium
+        | InstantModel::OpenCodeAstraHigh
+        | InstantModel::OpenCodeAstraXhigh
+        | InstantModel::OpenCodeAstraMax => (
+            telemetry::Provider::OpenCode,
+            telemetry::Model::Astra,
             telemetry::InferenceProvider::Remote,
         ),
         InstantModel::OpenCodeLunaNone
@@ -8500,6 +8523,15 @@ fn agent_telemetry_identity(
             telemetry::Model::Sol,
             telemetry::InferenceProvider::Remote,
         ),
+        AgentModel::CustomAstraLow
+        | AgentModel::CustomAstraMedium
+        | AgentModel::CustomAstraHigh
+        | AgentModel::CustomAstraXhigh
+        | AgentModel::CustomAstraMax => (
+            telemetry::Provider::Custom,
+            telemetry::Model::Astra,
+            telemetry::InferenceProvider::Remote,
+        ),
         AgentModel::CustomLuna6Low
         | AgentModel::CustomLuna6Medium
         | AgentModel::CustomLuna6High
@@ -8516,6 +8548,15 @@ fn agent_telemetry_identity(
         | AgentModel::OpenCodeSolMax => (
             telemetry::Provider::OpenCode,
             telemetry::Model::Sol,
+            telemetry::InferenceProvider::Remote,
+        ),
+        AgentModel::OpenCodeAstraLow
+        | AgentModel::OpenCodeAstraMedium
+        | AgentModel::OpenCodeAstraHigh
+        | AgentModel::OpenCodeAstraXhigh
+        | AgentModel::OpenCodeAstraMax => (
+            telemetry::Provider::OpenCode,
+            telemetry::Model::Astra,
             telemetry::InferenceProvider::Remote,
         ),
         AgentModel::OpenCodeLunaLow
@@ -10391,10 +10432,15 @@ fn custom_openai_model_for_instant(
     use voxgolem_platform::custom_openai::CustomOpenAiModel;
     match model {
         InstantModel::CustomSolLow => Some(CustomOpenAiModel::SolLow),
+        InstantModel::CustomAstraLow => Some(CustomOpenAiModel::AstraLow),
         InstantModel::CustomSolMedium => Some(CustomOpenAiModel::SolMedium),
+        InstantModel::CustomAstraMedium => Some(CustomOpenAiModel::AstraMedium),
         InstantModel::CustomSolHigh => Some(CustomOpenAiModel::SolHigh),
+        InstantModel::CustomAstraHigh => Some(CustomOpenAiModel::AstraHigh),
         InstantModel::CustomSolXhigh => Some(CustomOpenAiModel::SolXhigh),
+        InstantModel::CustomAstraXhigh => Some(CustomOpenAiModel::AstraXhigh),
         InstantModel::CustomSolMax => Some(CustomOpenAiModel::SolMax),
+        InstantModel::CustomAstraMax => Some(CustomOpenAiModel::AstraMax),
         InstantModel::CustomLunaNone => Some(CustomOpenAiModel::LunaNone),
         InstantModel::CustomLuna6Low => Some(CustomOpenAiModel::Luna6Low),
         InstantModel::CustomLuna6Medium => Some(CustomOpenAiModel::Luna6Medium),
@@ -10408,6 +10454,11 @@ fn custom_openai_model_for_instant(
         | InstantModel::OpenCodeSolHigh
         | InstantModel::OpenCodeSolXhigh
         | InstantModel::OpenCodeSolMax
+        | InstantModel::OpenCodeAstraLow
+        | InstantModel::OpenCodeAstraMedium
+        | InstantModel::OpenCodeAstraHigh
+        | InstantModel::OpenCodeAstraXhigh
+        | InstantModel::OpenCodeAstraMax
         | InstantModel::OpenCodeLunaNone
         | InstantModel::OpenCodeLunaLow
         | InstantModel::OpenCodeLunaMedium
@@ -10424,10 +10475,15 @@ fn custom_openai_model_for_agent(
     use voxgolem_platform::custom_openai::CustomOpenAiModel;
     match model {
         AgentModel::CustomSolLow => Some(CustomOpenAiModel::SolLow),
+        AgentModel::CustomAstraLow => Some(CustomOpenAiModel::AstraLow),
         AgentModel::CustomSolMedium => Some(CustomOpenAiModel::SolMedium),
+        AgentModel::CustomAstraMedium => Some(CustomOpenAiModel::AstraMedium),
         AgentModel::CustomSolHigh => Some(CustomOpenAiModel::SolHigh),
+        AgentModel::CustomAstraHigh => Some(CustomOpenAiModel::AstraHigh),
         AgentModel::CustomSolXhigh => Some(CustomOpenAiModel::SolXhigh),
+        AgentModel::CustomAstraXhigh => Some(CustomOpenAiModel::AstraXhigh),
         AgentModel::CustomSolMax => Some(CustomOpenAiModel::SolMax),
+        AgentModel::CustomAstraMax => Some(CustomOpenAiModel::AstraMax),
         AgentModel::CustomLuna6Low => Some(CustomOpenAiModel::Luna6Low),
         AgentModel::CustomLuna6Medium => Some(CustomOpenAiModel::Luna6Medium),
         AgentModel::CustomLuna6High => Some(CustomOpenAiModel::Luna6High),
@@ -10438,6 +10494,11 @@ fn custom_openai_model_for_agent(
         | AgentModel::OpenCodeSolHigh
         | AgentModel::OpenCodeSolXhigh
         | AgentModel::OpenCodeSolMax
+        | AgentModel::OpenCodeAstraLow
+        | AgentModel::OpenCodeAstraMedium
+        | AgentModel::OpenCodeAstraHigh
+        | AgentModel::OpenCodeAstraXhigh
+        | AgentModel::OpenCodeAstraMax
         | AgentModel::OpenCodeLunaLow
         | AgentModel::OpenCodeLunaMedium
         | AgentModel::OpenCodeLunaHigh
@@ -10453,10 +10514,15 @@ fn opencode_model_for_instant(
     use voxgolem_platform::opencode::OpencodeModel;
     match model {
         InstantModel::OpenCodeSolLow => Some(OpencodeModel::Gpt6SolLow),
+        InstantModel::OpenCodeAstraLow => Some(OpencodeModel::Gpt6AstraLow),
         InstantModel::OpenCodeSolMedium => Some(OpencodeModel::Gpt6SolMedium),
+        InstantModel::OpenCodeAstraMedium => Some(OpencodeModel::Gpt6AstraMedium),
         InstantModel::OpenCodeSolHigh => Some(OpencodeModel::Gpt6SolHigh),
+        InstantModel::OpenCodeAstraHigh => Some(OpencodeModel::Gpt6AstraHigh),
         InstantModel::OpenCodeSolXhigh => Some(OpencodeModel::Gpt6SolXhigh),
+        InstantModel::OpenCodeAstraXhigh => Some(OpencodeModel::Gpt6AstraXhigh),
         InstantModel::OpenCodeSolMax => Some(OpencodeModel::Gpt6SolMax),
+        InstantModel::OpenCodeAstraMax => Some(OpencodeModel::Gpt6AstraMax),
         InstantModel::OpenCodeLunaNone => Some(OpencodeModel::Gpt6LunaNone),
         InstantModel::OpenCodeLunaLow => Some(OpencodeModel::Gpt6LunaLow),
         InstantModel::OpenCodeLunaMedium => Some(OpencodeModel::Gpt6LunaMedium),
@@ -10470,6 +10536,11 @@ fn opencode_model_for_instant(
         | InstantModel::CustomSolHigh
         | InstantModel::CustomSolXhigh
         | InstantModel::CustomSolMax
+        | InstantModel::CustomAstraLow
+        | InstantModel::CustomAstraMedium
+        | InstantModel::CustomAstraHigh
+        | InstantModel::CustomAstraXhigh
+        | InstantModel::CustomAstraMax
         | InstantModel::CustomLunaNone
         | InstantModel::CustomLuna6Low
         | InstantModel::CustomLuna6Medium
@@ -10486,10 +10557,15 @@ fn opencode_model_for_agent(
     use voxgolem_platform::opencode::OpencodeModel;
     match model {
         AgentModel::OpenCodeSolLow => Some(OpencodeModel::Gpt6SolLow),
+        AgentModel::OpenCodeAstraLow => Some(OpencodeModel::Gpt6AstraLow),
         AgentModel::OpenCodeSolMedium => Some(OpencodeModel::Gpt6SolMedium),
+        AgentModel::OpenCodeAstraMedium => Some(OpencodeModel::Gpt6AstraMedium),
         AgentModel::OpenCodeSolHigh => Some(OpencodeModel::Gpt6SolHigh),
+        AgentModel::OpenCodeAstraHigh => Some(OpencodeModel::Gpt6AstraHigh),
         AgentModel::OpenCodeSolXhigh => Some(OpencodeModel::Gpt6SolXhigh),
+        AgentModel::OpenCodeAstraXhigh => Some(OpencodeModel::Gpt6AstraXhigh),
         AgentModel::OpenCodeSolMax => Some(OpencodeModel::Gpt6SolMax),
+        AgentModel::OpenCodeAstraMax => Some(OpencodeModel::Gpt6AstraMax),
         AgentModel::OpenCodeLunaLow => Some(OpencodeModel::Gpt6LunaLow),
         AgentModel::OpenCodeLunaMedium => Some(OpencodeModel::Gpt6LunaMedium),
         AgentModel::OpenCodeLunaHigh => Some(OpencodeModel::Gpt6LunaHigh),
@@ -10500,6 +10576,11 @@ fn opencode_model_for_agent(
         | AgentModel::CustomSolHigh
         | AgentModel::CustomSolXhigh
         | AgentModel::CustomSolMax
+        | AgentModel::CustomAstraLow
+        | AgentModel::CustomAstraMedium
+        | AgentModel::CustomAstraHigh
+        | AgentModel::CustomAstraXhigh
+        | AgentModel::CustomAstraMax
         | AgentModel::CustomLuna6Low
         | AgentModel::CustomLuna6Medium
         | AgentModel::CustomLuna6High
@@ -11899,10 +11980,15 @@ fn apply_opencode_startup_failure(
     if capability_available(capabilities, "custom_provider") {
         settings.instant = match settings.instant {
             InstantChoicePayload::OpenCodeSolLow => InstantChoicePayload::CustomSolLow,
+            InstantChoicePayload::OpenCodeAstraLow => InstantChoicePayload::CustomAstraLow,
             InstantChoicePayload::OpenCodeSolMedium => InstantChoicePayload::CustomSolMedium,
+            InstantChoicePayload::OpenCodeAstraMedium => InstantChoicePayload::CustomAstraMedium,
             InstantChoicePayload::OpenCodeSolHigh => InstantChoicePayload::CustomSolHigh,
+            InstantChoicePayload::OpenCodeAstraHigh => InstantChoicePayload::CustomAstraHigh,
             InstantChoicePayload::OpenCodeSolXhigh => InstantChoicePayload::CustomSolXhigh,
+            InstantChoicePayload::OpenCodeAstraXhigh => InstantChoicePayload::CustomAstraXhigh,
             InstantChoicePayload::OpenCodeSolMax => InstantChoicePayload::CustomSolMax,
+            InstantChoicePayload::OpenCodeAstraMax => InstantChoicePayload::CustomAstraMax,
             InstantChoicePayload::OpenCodeLunaNone => InstantChoicePayload::CustomLunaNone,
             InstantChoicePayload::OpenCodeLunaLow => InstantChoicePayload::CustomLuna6Low,
             InstantChoicePayload::OpenCodeLunaMedium => InstantChoicePayload::CustomLuna6Medium,
@@ -11913,10 +11999,15 @@ fn apply_opencode_startup_failure(
         };
         settings.deep = match settings.deep {
             AgentChoicePayload::OpenCodeSolLow => AgentChoicePayload::CustomSolLow,
+            AgentChoicePayload::OpenCodeAstraLow => AgentChoicePayload::CustomAstraLow,
             AgentChoicePayload::OpenCodeSolMedium => AgentChoicePayload::CustomSolMedium,
+            AgentChoicePayload::OpenCodeAstraMedium => AgentChoicePayload::CustomAstraMedium,
             AgentChoicePayload::OpenCodeSolHigh => AgentChoicePayload::CustomSolHigh,
+            AgentChoicePayload::OpenCodeAstraHigh => AgentChoicePayload::CustomAstraHigh,
             AgentChoicePayload::OpenCodeSolXhigh => AgentChoicePayload::CustomSolXhigh,
+            AgentChoicePayload::OpenCodeAstraXhigh => AgentChoicePayload::CustomAstraXhigh,
             AgentChoicePayload::OpenCodeSolMax => AgentChoicePayload::CustomSolMax,
+            AgentChoicePayload::OpenCodeAstraMax => AgentChoicePayload::CustomAstraMax,
             AgentChoicePayload::OpenCodeLunaLow => AgentChoicePayload::CustomLuna6Low,
             AgentChoicePayload::OpenCodeLunaMedium => AgentChoicePayload::CustomLuna6Medium,
             AgentChoicePayload::OpenCodeLunaHigh => AgentChoicePayload::CustomLuna6High,
@@ -11926,10 +12017,15 @@ fn apply_opencode_startup_failure(
         };
         settings.review = match settings.review {
             AgentChoicePayload::OpenCodeSolLow => AgentChoicePayload::CustomSolLow,
+            AgentChoicePayload::OpenCodeAstraLow => AgentChoicePayload::CustomAstraLow,
             AgentChoicePayload::OpenCodeSolMedium => AgentChoicePayload::CustomSolMedium,
+            AgentChoicePayload::OpenCodeAstraMedium => AgentChoicePayload::CustomAstraMedium,
             AgentChoicePayload::OpenCodeSolHigh => AgentChoicePayload::CustomSolHigh,
+            AgentChoicePayload::OpenCodeAstraHigh => AgentChoicePayload::CustomAstraHigh,
             AgentChoicePayload::OpenCodeSolXhigh => AgentChoicePayload::CustomSolXhigh,
+            AgentChoicePayload::OpenCodeAstraXhigh => AgentChoicePayload::CustomAstraXhigh,
             AgentChoicePayload::OpenCodeSolMax => AgentChoicePayload::CustomSolMax,
+            AgentChoicePayload::OpenCodeAstraMax => AgentChoicePayload::CustomAstraMax,
             AgentChoicePayload::OpenCodeLunaLow => AgentChoicePayload::CustomLuna6Low,
             AgentChoicePayload::OpenCodeLunaMedium => AgentChoicePayload::CustomLuna6Medium,
             AgentChoicePayload::OpenCodeLunaHigh => AgentChoicePayload::CustomLuna6High,

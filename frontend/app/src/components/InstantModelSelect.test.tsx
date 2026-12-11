@@ -167,6 +167,30 @@ describe('InstantModelSelect', () => {
     expect(rootEl.querySelector('.composer__model-popup')?.getAttribute('data-state')).toBe('closing')
   })
 
+  it('selects the Astra provider and reasoning effort separately', () => {
+    const options: readonly AssistantOption<InstantChoice>[] = [
+      { value: 'custom-sol-high', label: 'Custom: GPT-6.2 Sol High', available: true },
+      { value: 'custom-astra-high', label: 'Custom: GPT-6.3 Astra High', available: true },
+      { value: 'custom-astra-max', label: 'Custom: GPT-6.3 Astra Max', available: true },
+      { value: 'opencode-astra-high', label: 'OpenCode: GPT-6.3 Astra High', available: true },
+    ]
+    const { container: el, onChange } = renderSelect(options)
+    act(() => el.querySelector<HTMLButtonElement>('.composer__model-pill-trigger')!.click())
+    const models = Array.from(el.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+    expect(models.map((button) => button.textContent)).toEqual([
+      'GPT-6.2 Sol', 'Custom: GPT-6.3 Astra', 'OpenCode: GPT-6.3 Astra',
+    ])
+    act(() => models[1]!.click())
+    expect(onChange).toHaveBeenLastCalledWith('custom-astra-high')
+
+    act(() => root?.render(<InstantModelSelect id="syntheticInstant" label="Instant model"
+      value="custom-astra-high" options={options} disabled={false} canRetry={() => false} onChange={onChange} />))
+    const efforts = Array.from(el.querySelectorAll<HTMLButtonElement>('.composer__model-popup-effort-chip'))
+    expect(efforts.map((button) => button.textContent)).toEqual(['High', 'Max'])
+    act(() => efforts[1]!.click())
+    expect(onChange).toHaveBeenLastCalledWith('custom-astra-max')
+  })
+
   it('keeps an open popup mounted when disabled transiently flips during an in-flight model change', () => {
     const options: readonly AssistantOption<InstantChoice>[] = [
       { value: 'custom-sol-high', label: 'Custom: GPT-6.2 Sol High', available: true },

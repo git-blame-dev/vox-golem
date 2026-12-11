@@ -2330,6 +2330,7 @@ mod tests {
         for (model, expected) in [
             ("custom-sol-high", CustomOpenAiModel::SolHigh),
             ("custom-sol-low", CustomOpenAiModel::SolLow),
+            ("custom-astra-max", CustomOpenAiModel::AstraMax),
             ("custom-luna-none", CustomOpenAiModel::LunaNone),
             ("custom-luna6-low", CustomOpenAiModel::Luna6Low),
         ] {

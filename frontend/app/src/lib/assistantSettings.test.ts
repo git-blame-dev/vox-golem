@@ -14,7 +14,7 @@ describe('assistant settings contract', () => {
   })
   it('has safe defaults', () => expect(DEFAULT_ASSISTANT_SETTINGS).toEqual({ instant: 'local-fast', deep: 'opencode-sol-high', review: 'opencode-sol-high', deepEnabled: false, reviewEnabled: false, prefetch: false, completion: true, fastMode: false, webEnabled: true, speechNetworkFallback: true, speechLanguage: '', speechTtsProvider: '', speechTtsVoice: '' }))
   it('labels every choice with its provider', () => {
-    expect(instantOptions(all)).toHaveLength(37); expect(deepOptions(all)).toHaveLength(32); expect(reviewOptions(all)).toHaveLength(32)
+    expect(instantOptions(all)).toHaveLength(47); expect(deepOptions(all)).toHaveLength(42); expect(reviewOptions(all)).toHaveLength(42)
     expect(instantOptions(all).map((x) => x.value)).toContain('custom-luna-none')
   })
   it('reports unavailable providers', () => expect(deepOptions({ ...all, custom: false, openCode: false }).filter((x) => !x.available).every((x) => x.reason)).toBe(true))

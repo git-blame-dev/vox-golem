@@ -38,7 +38,7 @@ pub const DEFAULT_MODEL_CHOICES: ModelDefaults = ModelDefaults {
 };
 
 pub fn model_catalog() -> Vec<ModelDescriptor> {
-    let mut models = Vec::with_capacity(38);
+    let mut models = Vec::with_capacity(48);
     for (id, name, short, preview, group) in [
         (
             "local-fast",
@@ -94,6 +94,20 @@ pub fn model_catalog() -> Vec<ModelDescriptor> {
             ][..],
         ),
         (
+            "custom-astra",
+            "Custom",
+            "GPT-6.3 Astra",
+            "6.3 Astra",
+            Some("custom"),
+            &[
+                ("custom-astra-low", "low"),
+                ("custom-astra-medium", "medium"),
+                ("custom-astra-high", "high"),
+                ("custom-astra-xhigh", "xhigh"),
+                ("custom-astra-max", "max"),
+            ][..],
+        ),
+        (
             "custom-luna6",
             "Custom",
             "GPT-6 Luna",
@@ -121,6 +135,20 @@ pub fn model_catalog() -> Vec<ModelDescriptor> {
                 ("opencode-sol-high", "high"),
                 ("opencode-sol-xhigh", "xhigh"),
                 ("opencode-sol-max", "max"),
+            ][..],
+        ),
+        (
+            "opencode-astra",
+            "OpenCode",
+            "GPT-6.3 Astra",
+            "6.3 Astra",
+            None,
+            &[
+                ("opencode-astra-low", "low"),
+                ("opencode-astra-medium", "medium"),
+                ("opencode-astra-high", "high"),
+                ("opencode-astra-xhigh", "xhigh"),
+                ("opencode-astra-max", "max"),
             ][..],
         ),
         (

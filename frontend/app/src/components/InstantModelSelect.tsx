@@ -150,11 +150,13 @@ export function InstantModelSelect({ id, label, value, options, disabled, canRet
           ?? fam.models.find((opt) => (catalogMap.get(opt.value)?.effort ?? 'none') === currentEffort)
           ?? fam.models[0]!
       const available = fam.models.some((opt) => opt.available || canRetry(opt.value))
+      const duplicateName = famList.some((other) => other !== fam && other.familyLabel === fam.familyLabel)
+      const familyLabel = duplicateName ? (catalogMap.get(repOption.value)?.familyLabel ?? fam.familyLabel) : fam.familyLabel
       const baseLabel = repOption.label.startsWith('Synthetic')
         ? repOption.label
-        : repOption.label.endsWith(' (browser preview)') && !fam.familyLabel.endsWith(' (browser preview)')
-          ? `${fam.familyLabel} (browser preview)`
-          : fam.familyLabel
+        : repOption.label.endsWith(' (browser preview)') && !familyLabel.endsWith(' (browser preview)')
+          ? `${familyLabel} (browser preview)`
+          : familyLabel
       return {
         familyId: fam.familyId,
         isCurrentFamily,
