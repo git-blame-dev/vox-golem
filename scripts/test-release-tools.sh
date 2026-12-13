@@ -877,6 +877,56 @@ selected_version="$(
     "$root/scripts/select-release-version.sh" example/repository new-source 2026.9.17
 )"
 test "$selected_version" = '2026.9.17-3'
+(
+  mkdir "$temp_dir/release-eligibility"
+  cd "$temp_dir/release-eligibility"
+  git init -q
+  git config user.name Fixture
+  git config user.email fixture@example.test
+  git commit -qm baseline --allow-empty
+  git tag mobile-v2026.9.17-2
+  git tag v2026.9.17-7
+  export PATH="$temp_dir/release-api-bin:$PATH"
+  export RELEASE_IF_CHANGED=1
+  export FAKE_GH_RELEASES='{"draft":false,"prerelease":false,"tag_name":"mobile-v2026.9.17-2","target_commitish":"main"}
+{"draft":false,"prerelease":false,"tag_name":"v2026.9.17-7","target_commitish":"main"}'
+  plan() {
+    RELEASE_TAG_PREFIX="$1" "$root/scripts/select-release-version.sh" example/repository HEAD 2026.9.17
+  }
+  touch README.md
+  git add README.md
+  git commit -qm docs
+  test -z "$(plan mobile-v)"
+  test -z "$(plan v)"
+  mkdir -p apps/desktop-tauri/src-tauri/icons
+  touch apps/desktop-tauri/src-tauri/icons/icon.svg
+  git add apps/desktop-tauri
+  git commit -qm icon
+  test "$(plan mobile-v)" = 2026.9.17-3
+  test "$(plan v)" = 2026.9.17-8
+  git revert --no-edit HEAD >/dev/null
+  mkdir -p apps/android-tauri
+  touch apps/android-tauri/build.gradle
+  git add apps/android-tauri
+  git commit -qm phone
+  test "$(plan mobile-v)" = 2026.9.17-3
+  test -z "$(plan v)"
+  git revert --no-edit HEAD >/dev/null
+  mkdir -p scripts
+  touch scripts/prepare-tauri-windows-resources.sh
+  git add scripts
+  git commit -qm desktop
+  test -z "$(plan mobile-v)"
+  test "$(plan v)" = 2026.9.17-8
+  git revert --no-edit HEAD >/dev/null
+  mkdir -p crates/core/src
+  touch crates/core/src/models.rs
+  git add crates/core
+  git commit -qm shared
+  git commit -qm 'Unrelated follow-up' --allow-empty
+  test "$(plan mobile-v)" = 2026.9.17-3
+  test "$(plan v)" = 2026.9.17-8
+)
 android_code() { bash "$root/scripts/android-version-code.sh" "$1"; }
 test "$(android_code 0.1.3)" = 1003
 test "$(android_code 2026.9.17-1)" -gt 1003
@@ -899,11 +949,13 @@ if android_code 2026.2.29-1 || android_code 2026.9.17-1000; then exit 1; fi
 set -euo pipefail
 case "$*" in
   'api --paginate repos/example/repository/releases?per_page=100 --jq .[]')
-    printf '%s\n' '{"draft":false,"prerelease":false,"tag_name":"mobile-v0.1.3","target_commitish":"published"}' ;;
+    printf '%s\n' '{"draft":false,"prerelease":false,"tag_name":"mobile-v2026.9.17-1","target_commitish":"published"}' ;;
   'api --paginate repos/example/repository/releases?per_page=100 --jq '*)
-    printf '%s\n' mobile-v0.1.3 ;;
+    printf '%s\n' mobile-v2026.9.17-1 ;;
   'api repos/example/repository/commits/main --jq .sha')
     printf '%s\n' "$GITHUB_SHA" ;;
+  'api repos/example/repository/commits/mobile-v2026.9.17-1 --jq .sha')
+    printf '%s\n' "${FAKE_MOBILE_PUBLISHED_SHA:-$GITHUB_SHA}" ;;
   'run download 1 --repo example/repository --name vox-golem-android-optimized-ci-arm64-debug-key --dir '*)
     mkdir -p "$9"
     (cd "$9" && printf '%s\n' fixture > mapping.txt && sha256sum mapping.txt > SHA256SUMS) ;;
@@ -912,12 +964,16 @@ esac
 EOF
   touch sdk/build-tools/36.0.0/apksigner
   chmod +x bin/gh sdk/build-tools/36.0.0/apksigner
-  config=apps/android-tauri/src-tauri/tauri.conf.json
-  printf '%s\n' '{"version":"0.1.3"}' > "$config"
+  export ANDROID_APP_VERSION=2026.9.17-1
   bash scripts/publish-android-release.sh prepare
   test ! -e "$GITHUB_OUTPUT"
   test ! -e "$RUNNER_TEMP/voxgolem-mobile-release"
-  printf '%s\n' '{"version":"2026.9.17-1"}' > "$config"
+  if FAKE_MOBILE_PUBLISHED_SHA=other-source bash scripts/publish-android-release.sh prepare 2>collision.log; then
+    printf '%s\n' 'An older Android artifact must never replace a published version.' >&2
+    exit 1
+  fi
+  grep -F "does not advance the published version" collision.log
+  export ANDROID_APP_VERSION=2026.9.17-2
   bash scripts/publish-android-release.sh prepare
   grep -Fx 'eligible=true' "$GITHUB_OUTPUT"
 )

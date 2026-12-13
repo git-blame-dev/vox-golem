@@ -2,13 +2,23 @@ name: Release
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ci_verified:
+        type: boolean
+        required: true
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
   group: release-main
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   preflight:
@@ -22,17 +32,27 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Install the release signature verifier
-        run: command -v minisign >/dev/null || { sudo apt-get update && sudo apt-get install -y minisign; }
+          fetch-depth: 0
       - name: Compute candidate identity
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_SHA: ${{ github.sha }}
+          RELEASE_IF_CHANGED: ${{ inputs.ci_verified && '1' || '' }}
         run: |
+          current_main="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$current_main" != "$TARGET_SHA" ]; then
+            printf '%s\n' 'Skipping desktop release because main has advanced.'
+            exit 0
+          fi
           app_version="$(scripts/select-release-version.sh "$GITHUB_REPOSITORY" "$TARGET_SHA")"
+          [ -n "$app_version" ] || exit 0
           printf 'app_version=%s\ntag=v%s\n' "$app_version" "$app_version" >> "$GITHUB_OUTPUT"
+      - name: Install the release signature verifier
+        if: steps.version.outputs.tag != ''
+        run: command -v minisign >/dev/null || { sudo apt-get update && sudo apt-get install -y minisign; }
       - name: Verify release eligibility
+        if: steps.version.outputs.tag != ''
         id: eligibility
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,7 +63,7 @@ jobs:
 
   test:
     needs: preflight
-    if: needs.preflight.outputs.build == 'true'
+    if: needs.preflight.outputs.build == 'true' && !inputs.ci_verified
     runs-on: ubuntu-24.04
     env:
       VOXGOLEM_SMOKE_NAMESPACE_MODE: privileged-network
@@ -69,7 +89,10 @@ jobs:
 
   release:
     needs: [preflight, test]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.preflight.result == 'success' &&
+      needs.preflight.outputs.build == 'true' &&
+      (needs.test.result == 'success' || (inputs.ci_verified && needs.test.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:

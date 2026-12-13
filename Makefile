@@ -220,9 +220,9 @@ android-init: check-android-tools
 	$(MAKE) --no-print-directory icons
 	python3 scripts/prepare-android-capture.py
 
-android_bundle = version="$$(python3 -c 'import json; print(json.load(open("apps/android-tauri/src-tauri/tauri.conf.json"))["version"])')" && \
+android_bundle = version="$${ANDROID_APP_VERSION:-$$(python3 -c 'import json; print(json.load(open("apps/android-tauri/src-tauri/tauri.conf.json"))["version"])')}" && \
 	code="$$(bash scripts/android-version-code.sh "$$version")" && \
-	config="$$(printf '{"bundle":{"android":{"versionCode":%s}}}' "$$code")" && \
+	config="$$(printf '{"version":"%s","bundle":{"android":{"versionCode":%s}}}' "$$version" "$$code")" && \
 	cd apps/android-tauri/src-tauri && cargo tauri android build $(1) --target aarch64 --apk --ci --config "$$config" -- --locked
 
 android-build: check-android-tools

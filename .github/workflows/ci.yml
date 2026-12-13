@@ -44,8 +44,12 @@ jobs:
         . -> apps/android-tauri/src-tauri/gen/android/build/assistant-android/rust-native
       # Robolectric resolves test runtimes separately from Gradle's mavenCentral().
       JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+    outputs:
+      release_version: ${{ steps.release_version.outputs.version }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
       - &android-cache
         name: Cache Android test and build dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -115,9 +119,25 @@ jobs:
         run: make android-voice-test
       - name: Check shared capture and phone Assistant
         run: make android-test
+      - name: Allocate the phone release version
+        id: release_version
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ANDROID_RELEASE_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG_PREFIX: mobile-v
+          RELEASE_IF_CHANGED: '1'
+        run: |
+          current_main="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$current_main" != "$GITHUB_SHA" ]; then
+            printf '%s\n' 'Skipping phone release because main has advanced.'
+            exit 0
+          fi
+          version="$(scripts/select-release-version.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA")"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Build the optimized ARM64 release app
         env:
           ORG_GRADLE_PROJECT_voxgolemCaptureTiming: 'false'
+          ANDROID_APP_VERSION: ${{ steps.release_version.outputs.version }}
         run: make android-release
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
@@ -365,11 +385,15 @@ jobs:
           path: windows-package
 
   mobile-release:
-    needs: [test, paired-apks, native-artifact, windows-artifact]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ANDROID_RELEASE_ENABLED == 'true'
+    needs: [test, android-artifact, paired-apks]
+    if: needs.android-artifact.outputs.release_version != ''
+    env:
+      ANDROID_APP_VERSION: ${{ needs.android-artifact.outputs.release_version }}
     runs-on: ubuntu-24.04
     environment: android-release
-    concurrency: android-release-main
+    concurrency:
+      group: android-release-main
+      queue: max
     permissions:
       actions: read
       contents: write
@@ -393,3 +417,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish-android-release.sh publish
+
+  desktop-release:
+    needs: [test, native-artifact, windows-artifact]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/release.yml
+    with:
+      ci_verified: true
+    permissions:
+      contents: write
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

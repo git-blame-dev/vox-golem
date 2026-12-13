@@ -22,8 +22,10 @@ fi
 python3 - "$releases_file" "$target_sha" "$release_date" "$tag_prefix" <<'PY'
 import datetime
 import json
+import os
 import pathlib
 import re
+import subprocess
 import sys
 
 source, target_sha, release_date, tag_prefix = sys.argv[1:]
@@ -40,6 +42,7 @@ canonical = re.compile(re.escape(tag_prefix) + r"(\d{4})\.([1-9]\d?)\.([1-9]\d?)
 seen_tags = set()
 reserved_ordinals = []
 same_source = []
+published = []
 
 for line_number, line in enumerate(pathlib.Path(source).read_text().splitlines(), 1):
     if not line.strip():
@@ -56,6 +59,9 @@ for line_number, line in enumerate(pathlib.Path(source).read_text().splitlines()
         raise SystemExit(f"invalid release tag metadata on line {line_number}")
     match = canonical.fullmatch(tag)
     if not match:
+        legacy = re.fullmatch(r"mobile-v(\d+)\.(\d+)\.(\d+)", tag) if tag_prefix == "mobile-v" else None
+        if legacy and release.get("draft") is False and release.get("prerelease") is False:
+            published.append(((*map(int, legacy.groups()), 0), tag))
         continue
     tag_year, tag_month, tag_day = map(int, match.groups()[:3])
     try:
@@ -72,11 +78,58 @@ for line_number, line in enumerate(pathlib.Path(source).read_text().splitlines()
     if not isinstance(release.get("draft"), bool) or not isinstance(release.get("prerelease"), bool):
         raise SystemExit(f"invalid release state metadata for {tag}")
 
+    if not release["draft"] and not release["prerelease"]:
+        published.append((tuple(map(int, match.groups())), tag))
+
     tag_date = ".".join(match.groups()[:3])
     if tag_date == release_date:
         reserved_ordinals.append(int(match.group(4)))
     if target == target_sha:
         same_source.append((tag[len(tag_prefix):], release["prerelease"]))
+
+if os.environ.get("RELEASE_IF_CHANGED") == "1" and published:
+    _, baseline_tag = max(published)
+    baseline = f"refs/tags/{baseline_tag}^{{commit}}"
+    subprocess.run(["git", "merge-base", "--is-ancestor", baseline, target_sha], check=True)
+    changed = subprocess.check_output([
+        "git", "diff", "--no-renames", "--name-only", "-z", baseline, target_sha, "--",
+    ]).split(b"\0")
+
+    def affects_channel(path):
+        if not path or path.endswith((".md", ".mdx")):
+            return False
+        parts = path.split("/")
+        name = parts[-1]
+        if (path.startswith(("docs/", "tools/", ".github/"))
+                or any(part in {"test", "tests", "androidTest", "benchmark", "benchmarkTest", "examples"} for part in parts)
+                or name.startswith(("test-", "test_", "benchmark-"))
+                or name.endswith(("_test.rs", "_tests.rs"))
+                or re.search(r"\.(?:test|spec)\.[^.]+$", name)
+                or path in {"scripts/select-release-version.sh", "scripts/publish-android-release.sh",
+                            "scripts/publish-draft-release.sh", "scripts/preflight-release.sh",
+                            "scripts/android-e2e-smoke.py", "scripts/linux-smoke.sh",
+                            "scripts/prepare-synthetic-speech-tools.sh"}):
+            return False
+        if path in {"apps/desktop-tauri/src-tauri/icons/icon.svg", "apps/desktop-tauri/src-tauri/icons/icon.png"}:
+            return True
+        if path.startswith("apps/wear/"):
+            return False
+        if path.startswith(("apps/android-tauri/", "scripts/android-version-code.sh",
+                            "scripts/prepare-android-capture.py", "scripts/sign-android-apk.sh",
+                            "scripts/generate-mobile-cues.py", "crates/assistant-android/", "crates/assistant-plugin/",
+                            "crates/capture-android/", "crates/capture-plugin/", "crates/voice-android/",
+                            "crates/wear-assistant-native/")):
+            return tag_prefix == "mobile-v"
+        if path.startswith(("apps/desktop-tauri/", "crates/audio/", "crates/model/", "scripts/windows-cross/",
+                            "scripts/prepare-tauri-windows-resources.sh", "scripts/customize-windows-nsis-template.py",
+                            "scripts/prepare-update-appdir.sh", "scripts/prepare-tauri-bundler-tool.sh",
+                            "scripts/finalize-release-assets.sh", "scripts/generate-update-manifest.sh")):
+            return tag_prefix == "v"
+        return True
+
+    if not any(affects_channel(os.fsdecode(path)) for path in changed):
+        print(f"No release changes since {baseline_tag}.", file=sys.stderr)
+        sys.exit(0)
 
 if len(same_source) > 1:
     raise SystemExit(f"multiple releases target source {target_sha}")

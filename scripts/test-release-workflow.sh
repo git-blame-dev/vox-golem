@@ -103,14 +103,23 @@ workflow_step() {
 bun -e '
   import assert from "node:assert/strict";
   const workflow = Bun.YAML.parse(await Bun.file(Bun.argv[1]).text());
-  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"], "releases must be explicitly requested");
-  assert.equal(workflow.jobs.release.if, "github.event_name == \u0027workflow_dispatch\u0027 && github.ref == \u0027refs/heads/main\u0027");
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch", "workflow_call"]);
+  assert.match(workflow.jobs.release.if, /needs.preflight.outputs.build == \u0027true\u0027/);
+  assert.match(workflow.jobs.release.if, /inputs.ci_verified && needs.test.result == \u0027skipped\u0027/);
+  const ci = Bun.YAML.parse(await Bun.file(new URL("./ci.yml", `file://${Bun.argv[1]}`)).text());
+  assert.deepEqual(ci.jobs["desktop-release"].needs, ["test", "native-artifact", "windows-artifact"]);
+  assert.equal(ci.jobs["desktop-release"].with.ci_verified, true);
+  assert.equal(workflow.concurrency.queue, "max");
+  assert.equal(ci.jobs["mobile-release"].concurrency.queue, "max");
+  assert.equal(ci.jobs["mobile-release"].env.ANDROID_APP_VERSION, "${{ needs.android-artifact.outputs.release_version }}");
+  const phoneBuild = ci.jobs["android-artifact"].steps.find(step => step.run === "make android-release");
+  assert.equal(phoneBuild.env.ANDROID_APP_VERSION, "${{ steps.release_version.outputs.version }}");
   const testCommands = workflow.jobs.test.steps.map((step) => step.run ?? "");
   const installTestCli = testCommands.indexOf("cargo install tauri-cli --version 2.11.1 --locked");
   const runTests = testCommands.indexOf("make test");
   assert.ok(installTestCli >= 0 && installTestCli < runTests, "release tests require the pinned Tauri CLI");
   assert.equal(workflow.jobs.test.needs, "preflight");
-  assert.equal(workflow.jobs.test.if, "needs.preflight.outputs.build == \u0027true\u0027");
+  assert.equal(workflow.jobs.test.if, "needs.preflight.outputs.build == \u0027true\u0027 && !inputs.ci_verified");
   assert.deepEqual(workflow.jobs.release.needs, ["preflight", "test"]);
   assert.equal(workflow.jobs.preflight.outputs.build, "${{ steps.eligibility.outputs.build }}");
   const steps = workflow.jobs.release.steps;
