@@ -1583,6 +1583,13 @@ fn conversation_and_head_pages_are_bounded_without_truncating_the_persisted_grap
     assert_eq!(first.conversations.len(), 128);
     assert_eq!(next.conversation_offset, 128);
     assert_eq!(next.conversations.len(), 22);
+    let sequences = first
+        .conversations
+        .iter()
+        .chain(&next.conversations)
+        .map(|row| row.id.sequence.parse::<u64>().unwrap())
+        .collect::<Vec<_>>();
+    assert!(sequences.windows(2).all(|pair| pair[0] > pair[1]));
     let conversation = first.conversations[0].id.clone();
     let context = store
         .context(conversation.clone(), None, 256 * 1024)

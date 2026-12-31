@@ -2908,7 +2908,14 @@ function useFrontendSessionRuntime(session: SessionAuthority) {
       const page = parseAndroidConversationPage(await invokeTauriCommand('list_assistant_conversations', { offset: expected.conversationOffset, expectedRevision: expected.revision }))
       const current = androidAssistantRef.current
       if (current === null || current.revision !== page.revision || page.nextOffset < current.conversationOffset) return
-      const next = { ...current, conversations: Array.from(new Map([...current.conversations, ...page.conversations].map((item) => [item.id, item])).values()), conversationOffset: page.nextOffset }
+      // A snapshot may append the selected chat beyond the paged range.
+      // Insert the next page before that extra row so its natural order wins.
+      const rows = [
+        ...current.conversations.slice(0, current.conversationOffset),
+        ...page.conversations,
+        ...current.conversations.slice(current.conversationOffset),
+      ]
+      const next = { ...current, conversations: Array.from(new Map(rows.map((item) => [item.id, item])).values()), conversationOffset: page.nextOffset }
       androidAssistantRef.current = next
       setAndroidAssistant(next)
     } catch (error) {

@@ -357,7 +357,7 @@ pub fn conversation_page(
     if count == 0 || count > MAX_METADATA_ITEMS || offset > 16_384 {
         return Err(limit("conversation_page"));
     }
-    let conversations: Vec<_> = summary
+    let mut conversations: Vec<_> = summary
         .conversations
         .into_iter()
         .filter_map(|c| {
@@ -372,6 +372,14 @@ pub fn conversation_page(
             })
         })
         .collect();
+    // Creation sequences are canonical decimal strings scoped to a replica.
+    // There is no shared wall clock across offline replicas.
+    conversations.sort_unstable_by(|a, b| {
+        a.id.replica
+            .cmp(&b.id.replica)
+            .then_with(|| b.id.sequence.len().cmp(&a.id.sequence.len()))
+            .then_with(|| b.id.sequence.cmp(&a.id.sequence))
+    });
     let total = conversations.len();
     let selected = selected
         .and_then(|id| conversations.iter().find(|c| &c.id == id))
