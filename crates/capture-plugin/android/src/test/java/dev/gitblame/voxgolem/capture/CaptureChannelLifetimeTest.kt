@@ -90,9 +90,15 @@ class CaptureChannelLifetimeTest {
         liveWork.shutdownNow()
         archiveWork.shutdownNow()
         deadlines.shutdownNow()
-        coordinator.shutdownForTests()
-        try { PhoneCaptureCoordinator.shared(context).shutdownForTests() }
-        finally { PhoneCaptureCoordinator.resetSharedForTests() }
+        // Archive completion can enqueue recognition after the channel closes.
+        try {
+            coordinator.onRuntimeStopped()
+            assertTrue("Capture workers did not settle", coordinator.awaitIdle())
+        } finally {
+            coordinator.shutdownForTests()
+            try { PhoneCaptureCoordinator.shared(context).shutdownForTests() }
+            finally { PhoneCaptureCoordinator.resetSharedForTests() }
+        }
         assertNull(leases.current())
     }
 
