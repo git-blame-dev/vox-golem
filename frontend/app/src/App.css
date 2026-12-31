@@ -159,14 +159,6 @@
   vertical-align: middle;
 }
 
-.shell__conversation-picker {
-  position: relative;
-  box-sizing: border-box;
-}
-
-.shell__conversation-picker:has(select:disabled) { opacity: 0.48; }
-.shell__conversation-picker:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-
 .conversation-region {
   position: relative;
   display: grid;
@@ -717,22 +709,59 @@
 .native-icon-select:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .native-icon-select select:disabled { cursor: not-allowed; }
 
-.shell[data-platform='android'] .shell__header {
-  min-height: calc(3rem + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) max(.5rem, env(safe-area-inset-right)) 0 max(.5rem, env(safe-area-inset-left));
-  gap: .25rem;
-  border: 0;
-  background: transparent;
+.shell[data-platform='android'] {
+  --top-clearance: calc(64px + env(safe-area-inset-top));
+  --bottom-clearance: calc(.5rem + max(24px, env(safe-area-inset-bottom)));
+  height: 100dvh;
 }
-.shell[data-platform='android'] .shell__logo { width: 40px; height: 40px; }
-.shell[data-platform='android'] .shell__identity { flex: 0 0 40px; }
-.shell[data-platform='android'] .shell__header-actions { position: relative; flex: 1 1 0; flex-wrap: wrap; justify-content: flex-end; gap: 0; }
-.shell[data-platform='android'] .shell__header-actions select { min-width: 0; min-height: 48px; }
+.shell[data-platform='android'] .shell__header {
+  grid-area: 1 / 1;
+  z-index: 5;
+  height: var(--top-clearance);
+  padding: env(safe-area-inset-top) max(.875rem, env(safe-area-inset-right)) 0 max(.875rem, env(safe-area-inset-left));
+  flex-direction: row-reverse;
+  flex-wrap: nowrap;
+  border: 0;
+  background: linear-gradient(var(--shell-bg) 15%, transparent);
+  pointer-events: none;
+}
+.shell[data-platform='android'] .shell__logo { width: 36px; height: 36px; }
+.shell[data-platform='android'] .shell__identity { flex: 0 0 36px; border-radius: 50%; background: var(--shell-bg); }
+.shell[data-platform='android'] .shell__header-actions { margin: 0; pointer-events: auto; }
+.shell .navigation-trigger,
+.shell[data-platform='android'] .navigation-drawer .shell__settings-button {
+  background: var(--surface-control);
+  color: var(--text-primary);
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgb(0 0 0 / .16);
+}
+.shell[data-platform='android'] .conversation-region { grid-area: 1 / 1 / 4 / 2; }
+.shell[data-platform='android'] .conversation {
+  --start-space: calc(var(--top-clearance) + .75rem);
+  --end-space: calc(var(--composer-height, 9rem) + .5rem);
+  padding-block: var(--start-space) var(--end-space);
+  scroll-padding-block: var(--start-space) var(--end-space);
+}
+.shell[data-platform='android'] .conversation-notice:not(:empty) { margin-top: var(--top-clearance); }
+.shell[data-platform='android'] .conversation-region:has(.conversation-notice:not(:empty)) .conversation { --start-space: .75rem; }
+.shell[data-platform='android'] .conversation__jump { bottom: calc(var(--composer-height, 9rem) + .5rem); }
+.shell[data-platform='android'] .composer {
+  grid-area: 3 / 1;
+  z-index: 6;
+  padding-block: .5rem var(--bottom-clearance);
+  background: linear-gradient(transparent, var(--shell-bg) 90%);
+}
+.shell[data-platform='android'] .composer__surface {
+  border-color: var(--border-soft);
+  box-shadow: 0 3px 12px rgb(0 0 0 / .14);
+}
+.shell[data-platform='android'] .composer__input::placeholder { color: var(--text-muted); opacity: 1; }
+.shell[data-platform='android'] .composer__button:disabled { background: var(--surface-control-hover); color: var(--text-muted); opacity: .65; }
 .shell[data-platform='android'] :is(.shell__control, .ui-button--utility) { border: 0; background: transparent; box-shadow: none; min-width: 48px; min-height: 48px; }
 .shell[data-platform='android'] :is(.shell__control, .ui-button--utility):hover:not(:disabled),
 .shell[data-platform='android'] :is(.shell__control, .ui-button--utility)[aria-pressed='true'] { background: var(--surface-control-hover); }
 
-.shell[data-platform='android'] .composer { padding-top: .35rem; padding-bottom: calc(.5rem + env(safe-area-inset-bottom)); }
+
 .shell[data-platform='android'] .composer__button,
 .shell[data-platform='android'] .composer__model-pill,
 .shell[data-platform='android'] .answer-stage__details summary,
@@ -770,26 +799,67 @@
 
 .capture-history__list { border: 0; padding-inline: 0; background: transparent; }
 
-.shell__notes-control { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .5rem; }
-.shell__notes-control span { white-space: normal; }
-.conversation-navigation__field { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: .5rem; padding: .5rem; font-size: .875em; overflow-wrap: anywhere; }
-.conversation-navigation__field > span { display: flex; align-items: center; gap: .5rem; }
-.conversation-navigation__field svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.conversation-navigation__field select { width: 100%; min-width: 0; min-height: 48px; padding: .5rem; border: 1px solid var(--input-boundary); border-radius: var(--radius-small); background: var(--surface-input); color: var(--text-primary); font: inherit; }
+.navigation-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  width: min(22.5rem, 88vw);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0 var(--radius-large) var(--radius-large) 0;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: inherit;
+  pointer-events: auto;
+}
+.navigation-drawer::backdrop { background: var(--overlay-bg); }
+@keyframes drawer-enter { from { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .navigation-drawer[open] { animation: drawer-enter 220ms cubic-bezier(.2, 0, 0, 1); }
+}
+.navigation-drawer__content {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: .75rem;
+  height: 100%;
+  padding: calc(.5rem + env(safe-area-inset-top)) .75rem var(--bottom-clearance) max(.75rem, env(safe-area-inset-left));
+}
+.navigation-drawer__content > .shell__settings-button {
+  justify-self: start;
+  margin-inline-start: .25rem;
+  width: 48px;
+  padding: 0;
+}
+.navigation-drawer h3, .navigation-drawer p { margin: .875rem .75rem; color: var(--text-muted); font-size: .875em; }
+.navigation-drawer__list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.navigation-drawer__actions { display: grid; gap: .25rem; padding-block: .5rem; border-bottom: 1px solid var(--border-soft); }
+.navigation-drawer__actions .ui-icon-button { color: var(--text-primary); }
+.navigation-drawer__list section { border-bottom: 1px solid var(--border-soft); padding-bottom: .5rem; margin-bottom: .5rem; }
+.navigation-drawer .navigation-drawer__row {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 56px;
+  border-radius: var(--radius-medium);
+  font-size: 1em;
+  text-align: start;
+  scroll-margin-block: .5rem;
+}
+.navigation-drawer__row.ui-button--text { color: var(--text-primary); font-weight: 400; }
+.navigation-drawer__row.ui-button--text:is(:hover, :active):enabled { background: var(--surface-control-hover); }
+.navigation-drawer__row span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
 .composer__model-popup-item:focus-visible, .composer__model-popup-effort-chip:focus-visible { outline-offset: -3px; }
 
 .conversation__empty { margin-block: auto; padding-block: 2rem; }
 .conversation__empty h1 { font-size: clamp(1.4em, 4vw, 2em); line-height: 1.3; font-weight: 500; margin: 0 0 .75rem; }
-.conversation__empty p { margin: 0; color: var(--text-muted); line-height: 1.5; }
+
 
 .capture-history__selection-warning { padding: 1rem; border-radius: var(--radius-medium); background: var(--warning-bg); color: var(--on-warning); }
 .capture-history__processing .capture-history__badge { display: block; padding-block: .25rem; }
-
-@media (max-width: 420px) {
-  .shell[data-platform='android'] .shell__header-actions { gap: .125rem; }
-  .shell[data-platform='android'] .shell__notes-control { padding-inline: .5rem; }
-  .shell[data-platform='android'] .ui-action-menu > summary { padding-inline: .5rem; }
-}
 
 .shell :where(button, input, select, textarea, summary, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 

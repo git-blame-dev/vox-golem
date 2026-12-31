@@ -33,7 +33,24 @@ function appStyleRules(): CSSStyleRule[] {
   } finally { style.remove() }
 }
 
-beforeEach(() => { installHistoryHarness(null) })
+// jsdom has no native dialog lifecycle. Exercise the app handlers through DOM events.
+HTMLDialogElement.prototype.showModal = function () { this.open = true }
+HTMLDialogElement.prototype.close = function () { this.open = false }
+
+async function openChats() {
+  const trigger = container!.querySelector<HTMLButtonElement>('button[aria-controls="conversation-navigation"]')!
+  await act(async () => { trigger.focus(); trigger.click() })
+  return container!.querySelector<HTMLDialogElement>('#conversation-navigation[open]')!
+}
+
+async function chooseChat(id: string) {
+  const sheet = await openChats()
+  await act(async () => { sheet.querySelector<HTMLButtonElement>(`button[value="${id}"]`)!.click() })
+  expect(sheet.open).toBe(false)
+}
+
+let chatHistory: ReturnType<typeof installHistoryHarness>
+beforeEach(() => { chatHistory = installHistoryHarness(null) })
 
 afterEach(() => {
   vi.useRealTimers()
@@ -354,7 +371,6 @@ describe('Android App lifecycle', () => {
     const originalY = document.body.style.overflowY
     const previousState = { syntheticPreviousScreen: 'voice-notes' }
     window.history.replaceState(previousState, '')
-    vi.spyOn(window.history, 'back').mockImplementation(() => { window.history.replaceState(previousState, ''); window.dispatchEvent(new PopStateEvent('popstate', { state: previousState })) })
     window.__TAURI_INTERNALS__ = { invoke: async (command) => {
       if (command === 'get_app_snapshot') return appSnapshot()
       if (command === 'get_startup_state') return readyStartupState()
@@ -365,13 +381,21 @@ describe('Android App lifecycle', () => {
     try {
       document.body.style.overflowX = 'scroll'; document.body.style.overflowY = 'auto'
       await act(async () => { root?.render(<App />) })
-      await act(async () => { container!.querySelector<HTMLButtonElement>('[aria-label="Voice notes"]')!.click() })
+      const actions = await openChats()
+      expect(container.querySelector('.ui-action-menu')).toBeNull()
+      expect(actions.getAttribute('aria-label')).toBe('Navigation')
+      expect(actions.querySelector('h2, [aria-label="Close navigation"]')).toBeNull()
+      expect(actions.querySelector('.navigation-drawer__content > [aria-label="Settings"] svg')).not.toBeNull()
+      const notesButton = actions.querySelector<HTMLButtonElement>('[aria-label="Voice notes"]')!
+      await act(async () => { notesButton.click() })
+      expect(actions.open).toBe(false)
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Open navigation')
       const notes = container.querySelector('.capture-history')!
-      const opener = container.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!
-      const menu = opener.closest('details')!
-      await act(async () => { menu.querySelector('summary')!.click(); opener.focus(); opener.click() })
+      const menu = await openChats()
+      const opener = menu.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!
+      await act(async () => { opener.focus(); opener.click() })
       expect(container.querySelector('[role="dialog"]')).not.toBeNull()
-      expect(menu.open).toBe(true)
+      expect(menu.open).toBe(false)
       expect(container.querySelector('header')?.hasAttribute('inert')).toBe(true)
       expect(document.activeElement?.getAttribute('aria-label')).toBe('Close settings')
       expect(document.body.style.overflowX).toBe('hidden')
@@ -382,6 +406,9 @@ describe('Android App lifecycle', () => {
       expect(container.querySelector('form.composer')).toBeNull()
       expect(document.activeElement).toBe(opener)
       expect(container.querySelector('header')?.hasAttribute('inert')).toBe(false)
+      expect(menu.open).toBe(true)
+      await act(async () => { menu.click() })
+      expect(menu.open).toBe(false)
       expect(window.history.state).toEqual(previousState)
       expect(document.body.style.overflowX).toBe('scroll')
       expect(document.body.style.overflowY).toBe('auto')
@@ -476,7 +503,9 @@ describe('Android App lifecycle', () => {
     expect(container.querySelector('.composer__utility-actions [aria-label="New Chat"]')).not.toBeNull()
     expect(input.getAttribute('rows')).toBe('1')
     expect(container.querySelector('[aria-label="Search mode"]')).toBeNull()
-    expect(styleFor('.shell__header-actions', container.querySelector('.shell__header-actions')!).getPropertyValue('flex-wrap')).toBe('wrap')
+    expect(styleFor('.shell__header', container.querySelector('.shell__header')!).getPropertyValue('flex-direction')).toBe('row-reverse')
+    expect(container.querySelector('.shell__header-actions > button')?.getAttribute('aria-label')).toBe('Open navigation')
+    expect(container.querySelectorAll('[aria-label="New Chat"]')).toHaveLength(1)
     const ask = container.querySelector('[aria-label="Ask"]')!
     expect(ask.closest('.composer__utility-row')).not.toBeNull()
 
@@ -683,23 +712,43 @@ describe('Android App lifecycle', () => {
     } }
     container = document.createElement('div'); document.body.append(container); root = createRoot(container)
     await act(async () => { root?.render(<App />) })
-    const chooser = container.querySelector<HTMLSelectElement>('[aria-label="Conversation"]')!
-    expect(chooser.selectedOptions[0]?.textContent).toBe(title)
-    const rules = appStyleRules()
-    const composer = rules.find((rule) => rule.selectorText === '.composer')
+    const sheet = await openChats()
+    const current = sheet.querySelector('[aria-current="true"]')
+    expect(current?.textContent).toBe(title)
+    expect(document.activeElement).toBe(current)
+    expect(sheet.querySelector('select')).toBeNull()
+    const trigger = container.querySelector('header button[aria-controls="conversation-navigation"]')!
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(trigger.querySelector('svg')).not.toBeNull()
+    const composer = appStyleRules().find((rule) => rule.selectorText === '.composer')
     expect(composer?.style.getPropertyValue('min-width')).toBe('0')
-    expect(chooser.closest('header')).not.toBeNull()
-    expect(chooser.closest('.shell__conversation-picker')?.querySelector('svg')).not.toBeNull()
-    expect(chooser.closest('#conversation-navigation')).not.toBeNull()
-    expect(chooser.classList.contains('shell__conversation-select')).toBe(false)
-    expect(container.querySelector('.composer [aria-label="Conversation"]')).toBeNull()
     for (const name of ['Voice notes', 'New Chat']) {
       const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!
       expect(button.querySelector('svg')).not.toBeNull()
       expect(button.getAttribute('aria-label')).toBe(name)
     }
-    await act(async () => { chooser.focus(); chooser.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    expect(document.activeElement).toBe(chooser)
+    chatHistory.deferBack = true
+    await act(async () => { sheet.dispatchEvent(new Event('cancel', { cancelable: true })) })
+    expect(document.activeElement).toBe(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => { (trigger as HTMLButtonElement).click() })
+    expect(chatHistory.index).toBe(1)
+    await act(async () => { chatHistory.settleBack() })
+    chatHistory.deferBack = false
+    const escapeSheet = container.querySelector<HTMLDialogElement>('dialog[open]')!
+    expect(chatHistory.index).toBe(1)
+    const onWindowKey = vi.fn()
+    window.addEventListener('keydown', onWindowKey)
+    try {
+      await act(async () => { escapeSheet.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+      expect(escapeSheet.open).toBe(false)
+      expect(onWindowKey).not.toHaveBeenCalled()
+    } finally { window.removeEventListener('keydown', onWindowKey) }
+    const reopened = await openChats()
+    await act(async () => { window.history.back() })
+    expect(reopened.open).toBe(false)
+    expect(document.activeElement).toBe(trigger)
+    expect(window.history.state).toBeNull()
   })
 
   it('shows phone speech routes only in Settings without losing the live Channel or adding a poller', async () => {
@@ -988,10 +1037,7 @@ describe('Android App lifecycle', () => {
     await act(async () => { root?.render(<App />) })
     const composer = container.querySelector<HTMLTextAreaElement>('#promptComposer')!
     const type = (text: string): void => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(composer, text); composer.dispatchEvent(new Event('input', { bubbles: true })) }
-    await act(async () => {
-      const picker = container!.querySelector<HTMLSelectElement>(headSelection ? '[aria-label="Choose continuation"]' : '[aria-label="Conversation"]')!
-      picker.value = headSelection ? id(3) : id(2); picker.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    await chooseChat(headSelection ? id(3) : id(2))
     await act(async () => { type('Synthetic pending selection text') })
     expect(saves).toEqual([])
     expect(container.querySelector<HTMLButtonElement>('.composer__utility-row .composer__button')?.disabled).toBe(true)
@@ -1057,11 +1103,7 @@ describe('Android App lifecycle', () => {
     const composer = container.querySelector<HTMLTextAreaElement>('#promptComposer')!
     const type = (text: string): void => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(composer, text); composer.dispatchEvent(new Event('input', { bubbles: true })) }
     await act(async () => { type('Synthetic before selection') })
-    await act(async () => {
-      const picker = container!.querySelector<HTMLSelectElement>(headSelection ? '[aria-label="Choose continuation"]' : '[aria-label="Conversation"]')!
-      picker.value = headSelection ? id(3) : id(2)
-      picker.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    await chooseChat(headSelection ? id(3) : id(2))
     expect(selectionStarted).toBe(false)
     await act(async () => { type('Synthetic while prior save is pending'); completeOldSave() })
     expect(selectionStarted).toBe(true)
@@ -1103,10 +1145,9 @@ describe('Android App lifecycle', () => {
       initial(snapshot())
     })
     expect(composer.value).toBe('Synthetic cold typing')
-    const picker = container.querySelector<HTMLSelectElement>('[aria-label="Conversation"]')!
-    await act(async () => { picker.value = id(2); picker.dispatchEvent(new Event('change', { bubbles: true })) })
+    await chooseChat(id(2))
     expect(drafts.get(id(1))).toBe('Synthetic cold typing')
-    await act(async () => { picker.value = id(1); picker.dispatchEvent(new Event('change', { bubbles: true })) })
+    await chooseChat(id(1))
     expect(composer.value).toBe('Synthetic cold typing')
   })
 
@@ -1144,28 +1185,29 @@ describe('Android App lifecycle', () => {
     expect(busy).toBe(true)
     await act(async () => { retireAndNew() })
     expect(drafts.get(id(1))).toBe('Synthetic visible follow-up')
-    const picker = container.querySelector<HTMLSelectElement>('[aria-label="Conversation"]')!
-    await act(async () => { picker.value = id(1); picker.dispatchEvent(new Event('change', { bubbles: true })) })
+    await chooseChat(id(1))
     expect(composer.value).toBe('Synthetic visible follow-up')
     expect(container.textContent).not.toContain('New chat failed')
   })
   it('loads another bounded native conversation page without truncating older history', async () => {
     const id = (sequence: number): string => `11111111-1111-4111-8111-111111111111:${sequence}`
     const invoke = vi.fn(async (command: string) => {
-      if (command === 'get_app_snapshot') return { ...appSnapshot(), session_id: id(1), assistant: {
+      if (command === 'get_app_snapshot') return { ...appSnapshot(), session_id: id(128), assistant: {
         revision: '1', conversations: Array.from({ length: 128 }, (_, index) => ({ id: id(index + 1), title: `Synthetic conversation ${index + 1}` })),
-        conversation_count: 129, conversation_offset: 128, selected_head: null, branch_choices: [], draft: '', interrupted: false,
+        conversation_count: 129, conversation_offset: 127, selected_head: null, branch_choices: [], draft: '', interrupted: false,
       } }
-      if (command === 'list_assistant_conversations') return { revision: '1', conversations: [{ id: id(129), title: 'Synthetic older conversation' }], next_offset: 129 }
+      if (command === 'list_assistant_conversations') return { revision: '1', conversations: [{ id: id(129), title: 'Synthetic older conversation' }, { id: id(128), title: 'Synthetic conversation 128' }], next_offset: 129 }
       if (command === 'get_startup_state') return readyStartupState()
       return null
     })
     window.__TAURI_INTERNALS__ = { invoke }
     container = document.createElement('div'); document.body.append(container); root = createRoot(container)
     await act(async () => { root?.render(<App />) })
-    await act(async () => { Array.from(container!.querySelectorAll('button')).find((button) => button.textContent === 'More conversations')!.click() })
-    expect(invoke).toHaveBeenCalledWith('list_assistant_conversations', { offset: 128, expectedRevision: '1' })
-    expect(container.querySelector<HTMLOptionElement>(`option[value="${id(129)}"]`)?.textContent).toBe('Synthetic older conversation')
+    const sheet = await openChats()
+    await act(async () => { Array.from(sheet.querySelectorAll('button')).find((button) => button.textContent === 'More conversations')!.click() })
+    expect(invoke).toHaveBeenCalledWith('list_assistant_conversations', { offset: 127, expectedRevision: '1' })
+    expect(sheet.querySelector<HTMLButtonElement>(`button[value="${id(129)}"]`)?.textContent).toBe('Synthetic older conversation')
+    expect(Array.from(sheet.querySelectorAll<HTMLButtonElement>('button[value]'), button => button.value).slice(-2)).toEqual([id(129), id(128)])
     expect(container.textContent).not.toContain('More conversations')
   })
   it('adopts synchronized canonical history and the saved draft on foreground resume', async () => {
@@ -1339,9 +1381,12 @@ describe('Android App lifecycle', () => {
     await act(async () => { root?.render(<App />) })
     expect(container.textContent).toContain('Choose continuation')
     expect(container.querySelector<HTMLButtonElement>('.composer__utility-row .composer__button')?.disabled).toBe(true)
-    const chooser = container.querySelector<HTMLSelectElement>('[aria-label="Choose continuation"]')
-    expect(chooser).not.toBeNull()
-    await act(async () => { chooser!.value = head; chooser!.dispatchEvent(new Event('change', { bubbles: true })) })
+    const shortcut = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Choose continuation in Chats')!
+    await act(async () => { shortcut.focus(); shortcut.click() })
+    const choice = container.querySelector<HTMLButtonElement>(`dialog[open] button[value="${head}"]`)!
+    expect(document.activeElement).toBe(choice)
+    await act(async () => { choice.click() })
+    expect(container.querySelector('dialog[open]')).toBeNull()
     expect(commands).toContain('select_conversation_head')
     expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false)
   })

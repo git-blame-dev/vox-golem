@@ -689,8 +689,9 @@ SETTINGS_NAVIGATION_JS = """(async () => {
   const dialogs = () => Array.from(document.querySelectorAll('[role="dialog"]'));
   if (action === 'begin') {
     if (window.__voxBenchmarkNavigation || dialogs().length) return false;
-    const trigger = control(document, 'More actions');
-    const menu = trigger?.closest('details');
+    const drawer = control(document, 'Open navigation');
+    const trigger = drawer ?? control(document, 'More actions');
+    const menu = drawer ? document.getElementById(drawer.getAttribute('aria-controls')) : trigger?.closest('details');
     if (!menu || menu.open) return false;
     window.__voxBenchmarkNavigation = {token, owner, menu, trigger, dialog:null, page:'overview'};
     trigger.click(); return true;
@@ -714,8 +715,13 @@ SETTINGS_NAVIGATION_JS = """(async () => {
   if (action === 'closed') return current.length === 0;
   if (action === 'finish') {
     if (current.length) return false;
-    if (n.menu.open) n.trigger.click();
-    if (n.menu.open) return false;
+    if (n.menu.open && n.menu.tagName === 'DIALOG') {
+      if (!n.closing) {
+        n.closing = true;
+        n.menu.click();  // Same target as a tap on the drawer backdrop.
+      }
+    } else if (n.menu.open) n.trigger.click();
+    if (n.menu.open || window.history.state?.voxgolemChats) return false;
     delete window.__voxBenchmarkNavigation;
     return true;
   }
@@ -778,7 +784,7 @@ async def set_setting(ui, key, page, label, enabled):
             await observe('overview')
             await step('close')
             await observe('closed')
-            await step('finish')
+            await observe('finish')
         finally:
             await step('finalize')
 

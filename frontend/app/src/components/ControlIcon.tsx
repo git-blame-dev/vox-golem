@@ -1,7 +1,8 @@
 export type ControlIconState = 'busy' | 'listening' | 'finishing' | 'generating' | 'speaking' | 'between-turns' | 'unavailable' | 'error'
 
-export function ControlIcon({ kind, state }: { readonly kind: 'plus' | 'mic' | 'conversation' | 'notes' | 'speaker' | 'model' | 'send' | 'search' | 'settings' | 'finish' | 'stop' | 'stop-send' | 'copy' | 'check' | 'more'; readonly state?: ControlIconState }) {
+export function ControlIcon({ kind, state }: { readonly kind: 'menu' | 'plus' | 'mic' | 'conversation' | 'notes' | 'speaker' | 'model' | 'send' | 'search' | 'settings' | 'finish' | 'stop' | 'stop-send' | 'copy' | 'check' | 'more'; readonly state?: ControlIconState }) {
   const paths = {
+    menu: 'M4 6h16M4 12h16M4 18h16',
     more: 'M5 12h.01 M12 12h.01 M19 12h.01',
     plus: 'M5 12h14M12 5v14',
     mic: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M8 22h8',

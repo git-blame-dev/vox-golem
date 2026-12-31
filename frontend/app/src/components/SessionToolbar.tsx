@@ -5,27 +5,21 @@ import { isAndroidRuntime, isBrowserPreviewRuntime } from '../lib/tauri'
 import { SETTINGS_DIALOG_ID } from '../lib/useSettingsNavigation'
 import { sameExternalView, usePresentation } from '../sessionPolicy'
 import type { SessionViewProps } from '../sessionPolicy'
-import { AndroidVoiceSecondaryControls } from './AndroidVoiceControls'
 import { CopyConversationButton } from './ChatBubble'
 import { ControlIcon } from './ControlIcon'
 import { ActionMenu } from '../ui/ActionMenu'
-import { Button } from '../ui/controls'
 
 
 export const SessionToolbar = memo(function SessionToolbar({ session, view }: SessionViewProps) {
   const {
-    updateRuntimeBlocked, shortcutStaging, voiceNotesOpen, resetPending,
+    updateRuntimeBlocked, shortcutStaging, resetPending,
     headerBusy,
     supportsDesktopRuntime, ttsPlaying, ttsEnabled, canToggleTts,
   } = usePresentation(session, view, 'toolbar')
   const { settingsOpen, settingsButtonRef, openSettings } = view.navigation
   const {
-    setVoiceNotesOpen, toggleTts,
+    toggleTts,
   } = view.actions
-  const notesControl = <Button variant="text" className="ui-button--utility shell__notes-control" aria-label={voiceNotesOpen ? 'Chat' : 'Voice notes'} title={voiceNotesOpen ? 'Chat' : 'Voice notes'} aria-pressed={voiceNotesOpen} onClick={() => setVoiceNotesOpen((open) => !open)}>
-    <ControlIcon kind="notes" />
-    <span>{voiceNotesOpen ? 'Chat' : 'Voice notes'}</span>
-  </Button>
   const exportConversationControl = <CopyConversationButton session={session} disabled={shortcutStaging || resetPending || updateRuntimeBlocked} />
   const settingsControl = <button ref={settingsButtonRef} type="button" className="shell__control shell__settings-button shell__icon-control" onClick={openSettings} aria-label="Settings" aria-haspopup="dialog" aria-controls={SETTINGS_DIALOG_ID} aria-expanded={settingsOpen} title="Settings">
     <ControlIcon kind="settings" />
@@ -54,12 +48,9 @@ export const SessionToolbar = memo(function SessionToolbar({ session, view }: Se
         </div>
       </div>
       <div className="shell__header-actions" role={isAndroidRuntime ? 'group' : undefined} aria-label={isAndroidRuntime ? 'Android toolbar' : undefined} aria-describedby={isAndroidRuntime && shortcutStaging ? 'new-voice-draft-status' : undefined}>
-        {isAndroidRuntime ? <>{notesControl}<ConversationNavigation session={session} view={view} /></> : null}
-        <ActionMenu>
-          {isAndroidRuntime ? !voiceNotesOpen ? <AndroidVoiceSecondaryControls /> : null : desktopSpeakerControl}
-          {exportConversationControl}
-          {settingsControl}
-        </ActionMenu>
+        {isAndroidRuntime
+          ? <ConversationNavigation session={session} view={view} settings={settingsControl} copy={exportConversationControl} />
+          : <ActionMenu>{desktopSpeakerControl}{exportConversationControl}{settingsControl}</ActionMenu>}
       </div>
     </header>
   )

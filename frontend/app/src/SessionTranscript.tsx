@@ -38,8 +38,19 @@ export function SessionTranscript({ session, staging, composerValue, textSize, n
   useEffect(() => {
     const conversation = conversationRef.current
     if (conversation === null) return undefined
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => scrollToLatest())
+    const region = conversation.parentElement
+    const shell = region?.parentElement
+    const composer = shell?.matches('[data-platform="android"]') ? shell.querySelector('form.composer') : null
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === composer) {
+          region?.style.setProperty('--composer-height', `${entry.borderBoxSize[0]?.blockSize ?? entry.target.getBoundingClientRect().height}px`)
+        }
+      }
+      scrollToLatest()
+    })
     observer?.observe(conversation)
+    if (composer) observer?.observe(composer, { box: 'border-box' })
     return () => observer?.disconnect()
   }, [scrollToLatest])
   useEffect(() => { scrollToLatest() }, [composerValue, noticeId, scrollToLatest, textSize])
@@ -55,7 +66,6 @@ export function SessionTranscript({ session, staging, composerValue, textSize, n
     }} onWheel={interrupt} onTouchStart={interrupt} onPointerDown={interrupt}>
       {visibleMessages.length === 0 && unsavedResult === null ? <section className="conversation__empty" aria-label="New conversation">
         <h1>What would you like to ask?</h1>
-        <p>Write a message below to start a conversation.</p>
       </section> : null}
       {visibleMessages.map((message) => <TranscriptRow key={message.id} message={message} onAnswerDomCommitted={onAnswerDomCommitted} />)}
       {unsavedResult === null ? null : <section aria-label="Unsaved answer">
