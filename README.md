@@ -36,7 +36,7 @@ Phone and watch store completed turns in app-private SQLite. A device acknowledg
 ### Download
 
 - **Desktop:** get the Linux AppImage or ZIP for Ubuntu 24.04 x86_64, or the Windows 11 x64 installer, from the [latest desktop release](https://github.com/git-blame-dev/vox-golem/releases/latest). Desktop updates install when the app is idle. The updater verifies its own signatures. The Windows installer lacks an Authenticode signature and may trigger SmartScreen. [Updater guide](docs/technical-guide.md#signed-application-updates)
-- **Android:** choose the newest **VoxGolem Mobile** release for the signed ARM64 phone APK. Obtainium tracks that title. [Phone releases](https://github.com/git-blame-dev/vox-golem/releases)
+- **Android:** choose the newest **VoxGolem vYYYY.M.D-N · Android** release for the signed ARM64 phone APK. [Update your Obtainium filter](docs/technical-guide.md#obtainium). [Phone releases](https://github.com/git-blame-dev/vox-golem/releases)
 - **Wear OS:** build the watch app using the [Wear guide](apps/wear/README.md).
 
 For Custom GPT, select **Settings → Account and connections → Continue with ChatGPT** on desktop or phone. The paired phone supplies short-lived access to Wear. OpenCode uses its own login.

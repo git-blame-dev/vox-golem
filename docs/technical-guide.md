@@ -76,11 +76,17 @@ Phone output: `apps/android-tauri/src-tauri/gen/android/app/build/outputs/apk/un
 
 Phone release output is `apps/android-tauri/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk` with the current unsigned release configuration. `android-release` uses Tauri's default release mode (optimized Rust and R8, no debug profile override). Linux CI retains the debug checks and additionally publishes `vox-golem-android-optimized-ci-arm64-debug-key`: an aligned, non-debuggable ARM64 release APK signed with the paired-artifact job's temporary trial key, plus R8 mapping, signature/inspection evidence and APK SHA-256. This is a **CI trial, not production signing**, and its certificate is not guaranteed compatible with installed phone/Watch apps. It does not change local signing configuration or authorize installation. See the [phone build guide](../apps/android-tauri/README.md#optimized-release-and-ci-trial) for checks and remaining device acceptance.
 
-Phone publication uses the `ANDROID_RELEASE_ENABLED` repository variable and the `android-release` GitHub environment restricted to `main`. On a green eligible run, CI allocates the next UTC `mobile-vYYYY.M.D-N` version before packaging. The same version supplies the APK version name, monotonic Android version code and release tag. The Android Tauri config provides the local/default build version.
+Phone publication uses the `ANDROID_RELEASE_ENABLED` repository variable and the `android-release` GitHub environment restricted to `main`. On a green eligible run, CI allocates the next UTC `YYYY.M.D-N` version before packaging. The APK uses that version name and a derived monotonic version code. New releases use `vYYYY.M.D-N-android` tags. The allocator counts earlier `mobile-v` releases and drafts, and retries reuse the original tag. The Android Tauri config provides the local/default build version.
 
-Release eligibility compares each channel against its last published source. Shared runtime changes can release both channels. Platform-specific changes release the affected channel, and docs, tests and benchmark tooling alone do not publish. The phone publisher signs the existing optimized CI APK with the production key, verifies it and publishes the draft. Manual Linux CI dispatch retries phone promotion. Obtainium tracks the `VoxGolem Mobile` title and phone APK, and its version extraction must preserve the full daily ordinal. Wear has a separate delivery and acceptance process.
+Release eligibility compares each channel against its last published source. Shared runtime changes can release both channels. Platform-specific changes release the affected channel, and docs, tests and benchmark tooling alone do not publish. The phone publisher signs the existing optimized CI APK with the production key, verifies it and publishes the draft. Manual Linux CI dispatch retries phone promotion. Wear has a separate delivery and acceptance process.
 
 `make android-init` is the only phone scaffold-regeneration command. Keep authored configuration, native libraries and UI sources outside generated output; launcher assets derive from the canonical [SVG](../apps/desktop-tauri/src-tauri/icons/icon.svg). The [phone shell guide](../apps/android-tauri/README.md) covers native setup, and the [Wear guide](../apps/wear/README.md) covers launchers and device gates.
+
+### Obtainium
+
+Edit the existing GitHub entry for VoxGolem. Replace the old `VoxGolem Mobile` release title filter with `^VoxGolem (?:Mobile |v[0-9.]+-[0-9]+ · Android$)`. This matches both generations of phone releases while excluding desktop releases.
+
+For version extraction, use `[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9]+)?` and keep the full match. For example, both `mobile-v2026.12.13-1` and `v2026.12.13-1-android` yield `2026.12.13-1`. Keep the ARM64 APK filter and refresh the app entry.
 
 ## Shared phone/Wear Assistant
 
