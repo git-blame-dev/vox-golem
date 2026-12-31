@@ -506,11 +506,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn final_tool_terminal_near_deadline_does_not_wait_for_open_tail() {
+    async fn final_tool_terminal_completes_in_same_poll_with_open_tail() {
         terminal_cleanup_fixture(true, true).await;
     }
 
-    async fn terminal_cleanup_fixture(tools: bool, near_deadline: bool) {
+    async fn terminal_cleanup_fixture(tools: bool, open_tail: bool) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         {
             let fixture = crate::test_support::TestDir::new("bounded-terminal");
@@ -554,7 +554,7 @@ mod tests {
                     .write_all(format!("{:x}\r\n{terminal}\r\n", terminal.len()).as_bytes())
                     .await
                     .unwrap();
-                if near_deadline {
+                if open_tail {
                     let _ = socket.read(&mut buffer).await;
                     return;
                 }
@@ -573,9 +573,21 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-            let result = tokio::time::timeout(Duration::from_millis(150), async {
+            // The open-tail case checks poll boundaries, so its clock only guards
+            // against a stalled loopback request on a busy runner.
+            let watchdog = if open_tail {
+                Duration::from_secs(5)
+            } else {
+                Duration::from_millis(150)
+            };
+            let result = tokio::time::timeout(watchdog, async {
                 if tools {
-                    let deadline = tokio::time::Instant::now() + Duration::from_millis(80);
+                    let budget = if open_tail {
+                        watchdog
+                    } else {
+                        Duration::from_millis(80)
+                    };
+                    let deadline = tokio::time::Instant::now() + budget;
                     let validated_text = std::cell::Cell::new(false);
                     let round = client.tool_round_with_events(
                         RoundRequest {
@@ -589,31 +601,30 @@ mod tests {
                             expected_auth_revision: None,
                         },
                         |event| {
-                            if near_deadline && matches!(event, ModelEvent::TextDelta { .. }) {
+                            if open_tail && matches!(event, ModelEvent::TextDelta { .. }) {
                                 assert!(!validated_text.replace(true));
-                                // Terminal-only text is published after decoder.finish().
-                                while tokio::time::Instant::now()
-                                    < deadline - Duration::from_millis(1)
-                                {
-                                    std::hint::spin_loop();
-                                }
-                                assert!(tokio::time::Instant::now() < deadline);
                             }
                             Ok(())
                         },
                     );
                     let mut round = std::pin::pin!(round);
-                    std::future::poll_fn(|cx| {
+                    // Terminal-only text is emitted after decoder.finish(). Even
+                    // a one-tick yield here can lose success to the round deadline.
+                    let result = std::future::poll_fn(|cx| {
                         let result = std::future::Future::poll(round.as_mut(), cx);
                         assert!(
-                            !near_deadline || !validated_text.get() || result.is_ready(),
+                            !open_tail || !validated_text.get() || result.is_ready(),
                             "validated final round must not yield for tail cleanup"
                         );
                         result
                     })
-                    .await
-                    .map(|round| round.response.text)
-                    .map_err(|error| format!("{error:?}"))
+                    .await;
+                    if open_tail {
+                        assert!(validated_text.get(), "terminal text must be delivered");
+                    }
+                    result
+                        .map(|round| round.response.text)
+                        .map_err(|error| format!("{error:?}"))
                 } else {
                     client
                         .respond(

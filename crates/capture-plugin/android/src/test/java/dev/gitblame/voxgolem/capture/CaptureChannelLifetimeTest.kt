@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.net.Uri
 import com.google.android.gms.wearable.ChannelClient
+import dev.gitblame.voxgolem.assistant.recognition.RecognitionResourceLease
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -52,6 +53,7 @@ class CaptureChannelLifetimeTest {
     private lateinit var archiveWork: ExecutorService
     private lateinit var deadlines: ManualDeadlines
     private lateinit var speech: RecordingSpeech
+    private val leases = RecognitionResourceLease()
     private val now = AtomicLong(0)
     private val streams = ConcurrentHashMap<ChannelClient.Channel, InputStream>()
     private val acquired = CopyOnWriteArrayList<ChannelClient.Channel>()
@@ -70,7 +72,7 @@ class CaptureChannelLifetimeTest {
         speech = RecordingSpeech()
         coordinator = PhoneCaptureCoordinator(context, speech, { node, _, bytes -> receipts += node to JSONObject(String(bytes, Charsets.UTF_8)) },
             { Uri.parse("content://synthetic-capture/audio.wav") },
-            { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") }, runtimeReady = { true })
+            { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") }, runtimeReady = { true }, recognitionLeases = leases)
         liveWork = Executors.newSingleThreadExecutor()
         archiveWork = Executors.newSingleThreadExecutor()
         deadlines = ManualDeadlines()
@@ -91,6 +93,7 @@ class CaptureChannelLifetimeTest {
         coordinator.shutdownForTests()
         try { PhoneCaptureCoordinator.shared(context).shutdownForTests() }
         finally { PhoneCaptureCoordinator.resetSharedForTests() }
+        assertNull(leases.current())
     }
 
     @Test

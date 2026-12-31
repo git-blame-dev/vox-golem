@@ -81,6 +81,7 @@ class PhoneCaptureCoordinatorTest {
     @After
     fun tearDown() {
         coordinator.shutdownForTests()
+        assertNull(leases.current())
     }
 
     @Test fun coalescedDiscoverySurvivesBlockedAdmissionFloodAndAdvancesPastMultipleFailingPages() {
@@ -727,7 +728,7 @@ class PhoneCaptureCoordinatorTest {
                 CaptureProtocol.PARTIAL -> if (body.optString("fullText").isBlank()) emptyDelivered.countDown() else textDelivered.countDown()
             }
         }, { Uri.parse("content://synthetic-notes/recording.wav") },
-            { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") }, runtimeReady = { true })
+            { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") }, runtimeReady = { true }, recognitionLeases = leases)
         try {
             val wav = writeWav(byteArrayOf(1, 2, 3, 4))
             savePeerFixture(savedRecord(wav, CaptureState.SAVED, RecognitionState.FINAL).copy(finalText = "Synthetic saved text"))
@@ -808,7 +809,7 @@ class PhoneCaptureCoordinatorTest {
             }
             if (path == CaptureProtocol.PARTIAL || path == CaptureProtocol.FINAL) delivered += JSONObject(String(bytes, Charsets.UTF_8))
         }, { Uri.parse("content://synthetic-notes/recording.wav") },
-            { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") }, runtimeReady = { true })
+            { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") }, runtimeReady = { true }, recognitionLeases = leases)
         try {
             isolated.beginLive(captureId, sessionId, "synthetic-node", CaptureFormat(), "2026-10-06T10:00:00Z")
             val inputOwner: () -> Unit = {}
@@ -1066,6 +1067,7 @@ class PhoneCaptureCoordinatorTest {
             { throw IllegalStateException("notes-folder-not-selected") },
             { error("Export must not gate capture completion") },
             replayPacingMillis = 0, runtimeReady = { true },
+            recognitionLeases = leases,
         )
         val wav = writeWav(byteArrayOf(1, 2, 3, 4))
         val record = savedRecord(wav, CaptureState.SAVED, RecognitionState.FINAL).copy(
@@ -1303,6 +1305,7 @@ class PhoneCaptureCoordinatorTest {
             replayPacingMillis = 100,
             recognitionTimeoutSeconds = 1,
             runtimeReady = { true },
+            recognitionLeases = leases,
         )
         val pcm = ByteArray(3_200 * 15) { (it % 127).toByte() }
         val wav = writeWav(pcm)
@@ -1329,6 +1332,7 @@ class PhoneCaptureCoordinatorTest {
             { Uri.parse("content://synthetic-notes/recording.wav") },
             { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") },
             replayPacingMillis = 0, runtimeReady = { true },
+            recognitionLeases = leases,
         )
         savePeerFixture(savedRecord(writeWav(byteArrayOf(1, 2, 3, 4)), CaptureState.SAVED, RecognitionState.QUEUED))
         try {
@@ -1522,6 +1526,7 @@ class PhoneCaptureCoordinatorTest {
             { Uri.parse("content://synthetic-notes/recording.wav") },
             { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") },
             replayPacingMillis = 0, runtimeReady = { true },
+            recognitionLeases = leases,
         )
         val wav = writeWav(byteArrayOf(1, 2, 3, 4))
         val nextId = "123e4567-e89b-42d3-a456-426614174020"
@@ -1598,6 +1603,7 @@ class PhoneCaptureCoordinatorTest {
             { archival.countDown(); assertTrue(release.await(5, TimeUnit.SECONDS)); Uri.parse("content://synthetic-notes/recording.wav") },
             { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") },
             replayPacingMillis = 0, runtimeReady = { true },
+            recognitionLeases = leases,
         )
         val record = savedRecord(writeWav(byteArrayOf(1, 2, 3, 4)), CaptureState.SAVED, RecognitionState.QUEUED)
             .copy(archiveState = ArchiveState.STAGED, transferState = TransferState.PHONE_STAGED, archivedAudioUri = null)
@@ -1629,6 +1635,7 @@ class PhoneCaptureCoordinatorTest {
             { OrgExportResult(OrgState.EXPORTED, "synthetic-destination") },
             replayPacingMillis = 0,
             runtimeReady = { ready },
+            recognitionLeases = leases,
         )
         val wav = writeWav(byteArrayOf(1, 2, 3, 4))
         savePeerFixture(savedRecord(wav, CaptureState.SAVED, RecognitionState.QUEUED))
@@ -1653,6 +1660,7 @@ class PhoneCaptureCoordinatorTest {
             { id -> exports += id; OrgExportResult(OrgState.EXPORTED, "synthetic-destination") },
             replayPacingMillis = 0,
             runtimeReady = { true },
+            recognitionLeases = leases,
         )
         val wav = writeWav(byteArrayOf(1, 2, 3, 4))
         savePeerFixture(savedRecord(wav, CaptureState.SAVED, RecognitionState.FINAL)
