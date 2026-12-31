@@ -1,3 +1,4 @@
+import { answerBody, type SourceLink } from './answerSources'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 async function writeClipboard(text: string): Promise<boolean> {
@@ -51,12 +52,18 @@ export function useClipboardFeedback() {
 
 export function formatTextWithSources(
   text: string,
-  sources?: readonly { readonly url: string; readonly title: string }[],
+  sources?: readonly SourceLink[],
 ): string {
   if (!sources?.length) return text
-  const sourceLines = sources.map(({ title, url }) => {
+  const body = answerBody(text, sources)
+  const retained = new Set(body.match(/https?:\/\/[^\s<>"`]+/gi))
+  for (const token of retained) {
+    const clean = token.replace(/[.,;!?)\]]+$/, '')
+    if (clean !== token) retained.add(clean)
+  }
+  const sourceLines = sources.filter(({ url }) => !retained.has(url)).map(({ title, url }) => {
     const name = title.trim()
     return name && name !== url ? `- ${name} (${url})` : `- ${url}`
   })
-  return `${text}\n\nSources:\n${sourceLines.join('\n')}`
+  return sourceLines.length === 0 ? body : `${body}\n\nSources:\n${sourceLines.join('\n')}`
 }

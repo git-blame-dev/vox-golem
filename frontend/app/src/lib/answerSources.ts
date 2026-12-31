@@ -43,3 +43,46 @@ export function mergeAnswerSources(current: readonly SourceLink[], incoming: rea
   }
   return merged
 }
+
+/** Project completed answers only. Keep destinations in prose, code and link-only answers. */
+export function answerBody(text: string, sources: readonly SourceLink[]): string {
+  if (!sources.length || !text.includes('http')) return text
+  const urls = new Set(sources.map(({ url }) => url))
+  const heading = /^sources?:$/i
+  let fenced = false
+  let destinations = false
+  const lines: string[] = []
+  for (const line of text.split('\n')) {
+    if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced
+    if (fenced || line.includes('`') || !line.includes('http')) {
+      if (line.trim()) destinations = line.trimEnd().endsWith(':') && !heading.test(line.trim())
+      lines.push(line)
+      continue
+    }
+    if (destinations && /^\s*(?:(?:[-*•]|\d+\.)\s*)?<?https?:\/\/\S+\s*$/i.test(line)) {
+      lines.push(line)
+      continue
+    }
+    destinations = false
+    const body = line
+      .replace(/\[([^\n[\]]*)\]\((https?:\/\/\S+?)\)(?=[.,;!?\s]|$)/gi,
+        (match: string, label: string, url: string) =>
+          !urls.has(url) ? match : urls.has(label) || /^\d+$/.test(label) ? '' : label)
+      .replace(/\((?:sources?:\s*)?(https?:\/\/\S+?)\)|<(https?:\/\/[^>\s]+)>/gi,
+        (match: string, url: string | undefined, bracketed: string) => urls.has(url ?? bracketed) ? '' : match)
+      .replace(/(?:^\s*(?:(?:[-*•]|\d+\.)\s*)?|\bsources?:\s*|(?<=[.!?])\s+)(https?:\/\/\S+?)(?=[.,;!?]?\s*$)/gi,
+        (match: string, url: string) => urls.has(url) ? '' : match)
+    if (body === line) {
+      lines.push(line)
+      continue
+    }
+    const rest = body.trim().replace(/^(?:[-*•]|\d+\.)\s+/, '').replace(/[:—-]$/, '').trim()
+    if (!rest || /^[.,;]$/.test(rest) || heading.test(rest) || sources.some(({ title }) => title === rest)) {
+      if (heading.test(lines.at(-1)?.trim() ?? '')) lines.pop()
+      continue
+    }
+    lines.push(body.trimEnd().replace(/ +([.,;!?])/g, '$1').replace(/ {2,}/g, ' '))
+  }
+  const projected = lines.join('\n').trimEnd()
+  return projected.trim() ? projected : text
+}

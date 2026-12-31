@@ -1,3 +1,4 @@
+import { formatTextWithSources } from '../lib/useClipboardFeedback'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
@@ -97,7 +98,7 @@ describe('AnswerStage', () => {
   ])('uses one Sources disclosure for %s metadata', (_name, metadata) => {
     const container = render({ answer: 'answer', stages: [], ...metadata })
     expect(container.querySelectorAll('details')).toHaveLength(1)
-    expect(container.querySelector('summary')?.textContent).toBe('sources' in metadata ? 'Sources' : 'Answer details')
+    expect(container.querySelector('summary')?.textContent).toBe('sources' in metadata ? 'Sources (1)' : 'Answer details')
   })
 
   it('consolidates sources, correction detail, and prior versions without nesting disclosures', () => {
@@ -166,4 +167,23 @@ describe('AnswerStage', () => {
     expect(container.textContent).toContain('Second citation')
     expect(errorSpy.mock.calls.flat().join(' ')).not.toContain('unique "key" prop')
   })
+})
+
+it('keeps one collapsed source and copies its URL once with or without projection', () => {
+  const url = 'https://example.test/guide'
+  const sources = [{ title: 'Guide', url }]
+  const answer = 'Result.\nSources:\n' + url
+  const container = render({ answer, copyLabel: 'Copy response', stages: [], sources })
+  expect(container.querySelector('.answer-stage__answer')?.textContent).toBe('Result.')
+  expect(container.querySelector('details')?.open).toBe(false)
+  expect(container.querySelector('a')?.href).toBe(url)
+  for (const text of [answer, 'Result.', url]) {
+    expect(formatTextWithSources(text, sources).split(url)).toHaveLength(2)
+  }
+})
+
+it('copies distinct source URLs even when the answer contains a longer destination', () => {
+  const url = 'https://example.test/guide'
+  expect(formatTextWithSources('Visit ' + url + '?lang=en', [{ title: 'Guide', url }]))
+    .toBe('Visit ' + url + '?lang=en\n\nSources:\n- Guide (' + url + ')')
 })

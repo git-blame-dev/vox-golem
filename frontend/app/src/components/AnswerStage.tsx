@@ -2,7 +2,7 @@ import { CopyableMessageText } from './CopyableMessageText'
 import { Disclosure } from '../ui/controls'
 import type { ReactNode } from 'react'
 import { isCoreWhitespaceOnly } from '../lib/wire'
-import type { SourceLink as AnswerSource } from '../lib/answerSources'
+import { answerBody, type SourceLink as AnswerSource } from '../lib/answerSources'
 export type { SourceLink as AnswerSource } from '../lib/answerSources'
 
 export type AnswerStageName = 'instant' | 'deep' | 'review'
@@ -64,13 +64,14 @@ export function AnswerStage({ answer, contentKind = 'text', stages, priorVersion
   const hasDetails = sources.length > 0 || stageDetails.length > 0 || priorVersions.length > 0
   const visibleStages = compact ? stages.filter(({ stage }) => stage !== 'instant') : stages
   const pending = stages.some(({ status }) => status === 'queued' || status === 'running')
+  const body = pending ? answer : answerBody(answer, sources)
 
   return (
     <section className={rootClassName} aria-label={contentKind === 'refusal' ? 'Assistant refusal' : compact ? 'Assistant answer' : 'Current answer'} data-content-kind={contentKind}>
       {!compact || contentKind === 'refusal' ? <h2>{contentKind === 'refusal' ? 'Assistant refusal' : 'Current answer'}</h2> : null}
       {copyLabel && !isCoreWhitespaceOnly(answer)
-        ? <CopyableMessageText className="answer-stage__answer" text={answer} label={copyLabel} sources={sources} />
-        : <p className="answer-stage__answer">{isCoreWhitespaceOnly(answer) ? pending ? <span className="message__thinking message__status-pill">{thinkingStatus ?? 'Thinking…'}</span> : 'No response was returned.' : answer}</p>}
+        ? <CopyableMessageText className="answer-stage__answer" text={body} label={copyLabel} sources={sources} />
+        : <p className="answer-stage__answer">{isCoreWhitespaceOnly(answer) ? pending ? <span className="message__thinking message__status-pill">{thinkingStatus ?? 'Thinking…'}</span> : 'No response was returned.' : body}</p>}
       {footer}
       {!compact || visibleStages.length > 0 ? <ul className="answer-stage__statuses" aria-label="Answer stage status">
          {visibleStages.map(({ stage, status }, index) => (
@@ -83,7 +84,7 @@ export function AnswerStage({ answer, contentKind = 'text', stages, priorVersion
         ))}
       </ul> : null}
 
-      {hasDetails ? <Disclosure className="answer-stage__details" title={sources.length > 0 ? 'Sources' : 'Answer details'}>
+      {hasDetails ? <Disclosure className="answer-stage__details" title={sources.length > 0 ? `Sources (${sources.length})` : 'Answer details'}>
         {sources.length === 0 ? null : <ul className="answer-stage__sources" aria-label="Sources">
           {sources.map((source, index) => <li key={`${source.url}-${index}`}><a href={source.url} target="_blank" rel="noreferrer">{source.title}</a></li>)}
         </ul>}
