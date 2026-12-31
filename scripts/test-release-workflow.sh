@@ -6,6 +6,14 @@ mkdir -p /tmp/opencode
 temp_dir="$(mktemp -d /tmp/opencode/release-workflow.XXXXXX)"
 trap 'rm -rf "$temp_dir"' EXIT
 
+target='0123456789abcdef0123456789abcdef01234567'
+candidate='v2026.7.27-42'
+test "$(CI_DESKTOP_VERSION="${candidate#v}" make --no-print-directory -s -C "$root" app-version)" = "${candidate#v}"
+if CI_DESKTOP_VERSION=invalid make --no-print-directory -s -C "$root" app-version; then
+  echo "Accepted invalid desktop release version." >&2
+  exit 1
+fi
+
 # Execute the actual CI packaging recipes with a synthetic build boundary.
 # A second build or staging before the versioned build must fail even when the
 # workflow's archive label claims the expected version.
@@ -21,6 +29,7 @@ case "$*" in
     version=unversioned
     [ "$*" != update-bundle ] || version="$EXPECTED_VERSION"
     printf '%s\n' "$version" > target/release/vox-golem
+    chmod +x target/release/vox-golem
     cp target/release/vox-golem target/release/bundle/appimage/VoxGolem.AppImage
     if [ "$*" = dist ]; then
       mkdir -p dist/VoxGolem
@@ -73,10 +82,11 @@ native_command="$(bun -e '
 ' "$root")"
 (
   cd "$temp_dir/native/project"
-  PATH="$temp_dir/native/bin:$PATH" EXPECTED_VERSION='2026.7.27-42' \
+  PATH="$temp_dir/native/bin:$PATH" GITHUB_SHA="$target" EXPECTED_VERSION='2026.7.27-42' \
     bash -e -o pipefail -c "$native_command"
   test "$(tar -xOzf vox-golem-linux.tar.gz VoxGolem/vox-golem)" = '2026.7.27-42'
   test "$(tar -xOzf vox-golem-linux.tar.gz APP_VERSION)" = '2026.7.27-42'
+  test "$(tar -xOzf vox-golem-linux.tar.gz SOURCE_SHA)" = "$target"
   test "$(cat build-count)" = 1
 )
 printf '%s\n' 'Native artifact workflow regression passed.'
@@ -84,9 +94,7 @@ if [ "${1:-}" = --native-artifact-only ]; then exit 0; fi
 
 project="$temp_dir/project"
 mkdir -p "$project/scripts" "$project/apps/desktop-tauri/src-tauri" \
-  "$project/target/release/bundle/appimage" \
-  "$project/target/x86_64-pc-windows-msvc/release/bundle/nsis" \
-  "$project/dist/VoxGolem" "$temp_dir/bin"
+  "$project/linux" "$project/windows" "$temp_dir/bin"
 cp "$root"/scripts/{assert-release-version-newer.sh,finalize-release-assets.sh,generate-update-manifest.sh,preflight-release.sh,select-updater-manifest-url.sh,verify-release-assets.sh} "$project/scripts/"
 cp "$root/apps/desktop-tauri/src-tauri/tauri.conf.json" "$project/apps/desktop-tauri/src-tauri/"
 
@@ -103,55 +111,49 @@ workflow_step() {
 bun -e '
   import assert from "node:assert/strict";
   const workflow = Bun.YAML.parse(await Bun.file(Bun.argv[1]).text());
-  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch", "workflow_call"]);
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
+  assert.deepEqual(workflow.on.workflow_call.inputs.version, {type: "string", required: true});
+  assert.equal(workflow.jobs.release.needs, "preflight");
   assert.match(workflow.jobs.release.if, /needs.preflight.outputs.build == \u0027true\u0027/);
-  assert.match(workflow.jobs.release.if, /inputs.ci_verified && needs.test.result == \u0027skipped\u0027/);
   const ci = Bun.YAML.parse(await Bun.file(new URL("./ci.yml", `file://${Bun.argv[1]}`)).text());
-  assert.deepEqual(ci.jobs["desktop-release"].needs, ["test", "native-artifact", "windows-artifact"]);
-  assert.equal(ci.jobs["desktop-release"].with.ci_verified, true);
+  assert.equal(ci.permissions.contents, "read");
+  assert.equal(ci.jobs.plan.permissions.contents, "write");
+  assert.match(ci.jobs.plan.if, /github.ref == .refs\/heads\/main. && github.event_name != .pull_request./);
+  assert.equal(ci.jobs["validation-plan"].permissions, undefined);
+  assert.deepEqual(ci.jobs["validation-plan"].steps, ci.jobs.plan.steps);
+  assert.equal(workflow.jobs.preflight.permissions.contents, "write");
+  const desktopVersion = "${{ needs.plan.outputs.desktop_version }}";
+  const phoneVersion = "${{ needs.plan.outputs.phone_version }}";
+  assert.deepEqual(ci.jobs["desktop-release"].needs, ["plan", "test", "native-artifact", "windows-artifact"]);
+  assert.equal(ci.jobs["desktop-release"].with.version, desktopVersion);
   assert.equal(workflow.concurrency.queue, "max");
   assert.equal(ci.jobs["mobile-release"].concurrency.queue, "max");
-  assert.equal(ci.jobs["mobile-release"].env.ANDROID_APP_VERSION, "${{ needs.android-artifact.outputs.release_version }}");
+  assert.equal(ci.jobs["mobile-release"].env.ANDROID_APP_VERSION, phoneVersion);
   const phoneBuild = ci.jobs["android-artifact"].steps.find(step => step.run === "make android-release");
-  assert.equal(phoneBuild.env.ANDROID_APP_VERSION, "${{ steps.release_version.outputs.version }}");
-  const testCommands = workflow.jobs.test.steps.map((step) => step.run ?? "");
-  const installTestCli = testCommands.indexOf("cargo install tauri-cli --version 2.11.1 --locked");
-  const runTests = testCommands.indexOf("make test");
-  assert.ok(installTestCli >= 0 && installTestCli < runTests, "release tests require the pinned Tauri CLI");
-  assert.equal(workflow.jobs.test.needs, "preflight");
-  assert.equal(workflow.jobs.test.if, "needs.preflight.outputs.build == \u0027true\u0027 && !inputs.ci_verified");
-  assert.deepEqual(workflow.jobs.release.needs, ["preflight", "test"]);
+  assert.equal(phoneBuild.env.ANDROID_APP_VERSION, phoneVersion);
   assert.equal(workflow.jobs.preflight.outputs.build, "${{ steps.eligibility.outputs.build }}");
+  const identity = workflow.jobs.preflight.steps.find(step => step.name === "Compute candidate identity");
+  assert.equal(identity.env.APP_VERSION, "${{ inputs.version }}");
+  assert.match(identity.run, /scripts\/select-release-version\.sh/);
   const steps = workflow.jobs.release.steps;
-  const index = (name) => steps.findIndex((step) => step.name === name);
-  const install = index("Install release dependencies");
-  const linuxIndex = index("Build Linux AppImage with pinned Tauri action");
-  const prepareWindowsIndex = index("Prepare Windows native bundle inputs");
-  const windowsIndex = index("Build Windows NSIS with pinned Tauri action");
+  const index = name => steps.findIndex(step => step.name === name);
+  const verify = index("Verify desktop candidates");
   const finalizer = index("Sign and validate final canonical bytes");
   const publisher = index("Complete and publish draft");
-  assert.ok(install >= 0 && install < linuxIndex);
-  assert.equal(steps[install].run, "bun install --frozen-lockfile");
-  const identity = workflow.jobs.preflight.steps.find((step) => step.name === "Compute candidate identity");
-  assert.equal(identity.env.GH_TOKEN, "${{ github.token }}");
-  assert.match(identity.run, /scripts\/select-release-version\.sh "\$GITHUB_REPOSITORY" "\$TARGET_SHA"/);
-  assert.doesNotMatch(identity.run, /CI_RUN_NUMBER/);
-  assert.ok(!identity.run.includes("scripts/release-version.sh"));
-  const linux = steps[linuxIndex];
-  const windows = steps[windowsIndex];
-  const action = "tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f";
-  assert.equal(linux.uses, action);
-  assert.equal(windows.uses, action);
-  assert.equal(linux.with.projectPath, "apps/desktop-tauri");
-  assert.equal(windows.with.projectPath, "apps/desktop-tauri");
-  assert.equal(workflow.jobs.release.env.TAURI_APP_PATH, "${{ github.workspace }}/apps/desktop-tauri/src-tauri");
-  assert.equal(workflow.jobs.release.env.TAURI_FRONTEND_PATH, "${{ github.workspace }}");
-  assert.equal(workflow.jobs.release.env.VITE_VOXGOLEM_RUNTIME, "desktop");
-  assert.equal(linux.with.releaseDraft, true);
-  assert.equal(linux.with.releaseCommitish, "${{ github.sha }}");
-  assert.equal(windows.with.releaseId, "${{ steps.linux.outputs.releaseId }}");
-  assert.equal(steps[prepareWindowsIndex].run, "make prepare-pc-bundle REAL_CLANG_CL=/usr/bin/clang-19");
-  assert.ok(linuxIndex < windowsIndex && windowsIndex < finalizer && finalizer < publisher);
+  assert.ok(verify >= 0 && verify < finalizer && finalizer < publisher);
+  for (const [job, platform] of [["native-artifact", "linux"], ["windows-artifact", "windows"]]) {
+    assert.equal(ci.jobs[job].env.CI_DESKTOP_VERSION, desktopVersion);
+    const upload = ci.jobs[job].steps.find(step => step.uses?.startsWith("actions/upload-artifact@"));
+    const download = steps.slice(0, verify).find(step => step.with?.path === platform);
+    assert.match(download.uses, /^actions\/download-artifact@[0-9a-f]{40}$/);
+    assert.deepEqual(download.with, {name: upload.with.name, path: platform});
+  }
+  assert.ok(steps.slice(0, finalizer).some(step => step.uses === "./.github/actions/ci-tauri"));
+  for (const step of steps) {
+    assert.doesNotMatch(step.uses ?? "", /tauri-apps\/tauri-action/);
+    assert.doesNotMatch(step.run ?? "", /\bmake |cargo build/);
+    if (step.env?.TAURI_SIGNING_PRIVATE_KEY) assert.equal(step, steps[finalizer]);
+  }
 ' "$root/.github/workflows/release.yml"
 
 cat > "$temp_dir/bin/cargo-tauri" <<'EOF'
@@ -165,17 +167,26 @@ cat > "$temp_dir/bin/minisign" <<'EOF'
 set -eu
 exit 0
 EOF
-cat > "$project/scripts/verify-windows-installer.sh" <<'EOF'
-#!/usr/bin/env bash
-set -eu
-test -f "$1"
-test "$2" = 250000000
-EOF
 chmod 0755 "$temp_dir/bin/"* "$project/scripts/"*.sh
-printf '%s' 'AppImage bytes' > "$project/target/release/bundle/appimage/VoxGolem.AppImage"
-printf '%s' 'Windows installer bytes' > "$project/target/x86_64-pc-windows-msvc/release/bundle/nsis/VoxGolem_2026.7.27-42_x64-setup.exe"
-printf '%s' 'Linux executable bytes' > "$project/dist/VoxGolem/vox-golem"
-
+cp "$temp_dir/native/project/vox-golem-linux.tar.gz" "$project/linux/"
+installer="vox-golem-windows-x86_64-${candidate}-setup.exe"
+printf '%s' 'Windows installer bytes' > "$project/windows/$installer"
+verify_command="$(workflow_step 'Verify desktop candidates')"
+(
+  cd "$project"
+  export GITHUB_SHA="$target" APP_VERSION="${candidate#v}" TAG="$candidate"
+  for field in SOURCE_SHA APP_VERSION; do
+    printf '%s\n' "$target" > windows/SOURCE_SHA
+    printf '%s\n' "$APP_VERSION" > windows/APP_VERSION
+    printf '%s\n' wrong > "windows/$field"
+    if bash -e -o pipefail -c "$verify_command"; then
+      echo "Accepted mismatched $field." >&2
+      exit 1
+    fi
+  done
+  printf '%s\n' "$APP_VERSION" > windows/APP_VERSION
+  bash -e -o pipefail -c "$verify_command"
+)
 finalizer_command="$(workflow_step 'Sign and validate final canonical bytes')"
 (
   cd "$project"
@@ -186,7 +197,8 @@ finalizer_command="$(workflow_step 'Sign and validate final canonical bytes')"
     TAURI_SIGNING_PRIVATE_KEY='synthetic key' TAURI_SIGNING_PRIVATE_KEY_PASSWORD='' \
     bash -e -o pipefail -c "$finalizer_command"
 )
-test -d "$project/dist-final"
+cmp "$project/windows/$installer" "$project/dist-final/$installer"
+cmp "$project/linux/VoxGolem.AppImage" "$project/dist-final/vox-golem-linux-x86_64-${candidate}.AppImage"
 test "$(<"$project/release-notes.md")" = 'Automated release from 0123456789abcdef0123456789abcdef01234567.'
 
 cat > "$temp_dir/bin/gh" <<'EOF'
@@ -243,8 +255,6 @@ EOF
 chmod 0755 "$temp_dir/bin/gh" "$temp_dir/bin/curl"
 
 preflight_command="$(workflow_step 'Verify release eligibility' preflight)"
-target='0123456789abcdef0123456789abcdef01234567'
-candidate='v2026.7.27-42'
 draft="$(jq -cn --arg tag "$candidate" --arg target "$target" '[{tag_name:$tag,target_commitish:$target,draft:true,prerelease:false,assets:[]}]')"
 published="$(jq -cn --arg tag "$candidate" --arg target "$target" '[{tag_name:$tag,target_commitish:$target,draft:false,prerelease:false,assets:[]}]')"
 

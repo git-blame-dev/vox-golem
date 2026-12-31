@@ -15,7 +15,7 @@ bun -e '
   const commands = job.steps.map(step => step.run);
   const scaffold = commands.indexOf("make android-build");
   const voice = commands.indexOf("make android-voice-test");
-  const phone = commands.indexOf("make android-test");
+  const phone = commands.indexOf("make android-ci-test");
   assert.ok(scaffold >= 0 && scaffold < voice && voice < phone,
     "The Tauri build must generate the Gradle scaffold before the isolated voice and combined phone checks");
   const step = jobs["paired-apks"].steps.find(s => s.name === "Sign and verify the optimized phone CI trial");

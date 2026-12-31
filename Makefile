@@ -190,6 +190,7 @@ check-model-catalog:
 
 test-release-tools:
 	@command -v jq >/dev/null || { printf '%s\n' 'Missing jq.' >&2; exit 1; }
+	python3 -B scripts/test_ci_plan.py
 	bash scripts/test-release-tools.sh
 
 test-android-tools:
@@ -242,7 +243,7 @@ android-capture-test: check-android-tools
 	python3 scripts/prepare-android-capture.py
 	$(android_gradle) $(android_voice_checks) $(android_capture_checks)
 
-.PHONY: android-voice-test android-assistant-test android-test
+.PHONY: android-voice-test android-assistant-test android-test android-ci-test
 android-voice-test:
 	@test -x "$${JAVA_HOME:-}/bin/java" || { printf '%s\n' 'Set JAVA_HOME to a JDK 21 installation.' >&2; exit 1; }
 	@test -d "$${ANDROID_HOME:-}/platforms/android-36" || { printf '%s\n' 'Set ANDROID_HOME to an SDK with platform 36.' >&2; exit 1; }
@@ -253,7 +254,9 @@ android-assistant-test: check-android-tools
 	python3 scripts/prepare-android-capture.py
 	$(android_gradle) $(android_voice_checks) $(android_assistant_checks)
 
-android-test: check-android-tools
+# CI runs voice tests separately to check isolation from JNI.
+android-ci-test: android_voice_checks :=
+android-test android-ci-test: check-android-tools
 	python3 scripts/prepare-android-capture.py
 	$(android_gradle) $(android_voice_checks) $(android_capture_checks) $(android_assistant_checks)
 

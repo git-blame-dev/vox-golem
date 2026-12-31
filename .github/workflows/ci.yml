@@ -13,7 +13,45 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Only the trusted main planner needs push access to see draft version reservations.
+  plan:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    outputs: &plan-outputs
+      test: ${{ steps.scope.outputs.test }}
+      desktop: ${{ steps.scope.outputs.desktop }}
+      phone: ${{ steps.scope.outputs.phone }}
+      wear: ${{ steps.scope.outputs.wear }}
+      desktop_version: ${{ steps.scope.outputs.desktop_version }}
+      phone_version: ${{ steps.scope.outputs.phone_version }}
+    steps: &plan-steps
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select checks and release versions
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          ANDROID_RELEASE_ENABLED: ${{ vars.ANDROID_RELEASE_ENABLED }}
+        run: |
+          python3 scripts/ci_plan.py > "$RUNNER_TEMP/plan"
+          cat "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/plan" >> "$GITHUB_STEP_SUMMARY"
+
+  validation-plan:
+    if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs: *plan-outputs
+    steps: *plan-steps
+
   test:
+    needs: [plan, validation-plan]
+    if: >-
+      !cancelled() && !failure() && (needs.plan.outputs.test || needs.validation-plan.outputs.test) == 'true'
     runs-on: ubuntu-24.04
     env:
       VOXGOLEM_SMOKE_NAMESPACE_MODE: privileged-network
@@ -36,6 +74,9 @@ jobs:
       - run: make test
 
   android-artifact:
+    needs: [plan, validation-plan]
+    if: >-
+      !cancelled() && !failure() && (needs.plan.outputs.phone || needs.validation-plan.outputs.phone) == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -44,8 +85,6 @@ jobs:
         . -> apps/android-tauri/src-tauri/gen/android/build/assistant-android/rust-native
       # Robolectric resolves test runtimes separately from Gradle's mavenCentral().
       JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
-    outputs:
-      release_version: ${{ steps.release_version.outputs.version }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -118,26 +157,11 @@ jobs:
       - name: Check SDK-only voice without JNI tasks
         run: make android-voice-test
       - name: Check shared capture and phone Assistant
-        run: make android-test
-      - name: Allocate the phone release version
-        id: release_version
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ANDROID_RELEASE_ENABLED == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_CHANNEL: android
-          RELEASE_IF_CHANGED: '1'
-        run: |
-          current_main="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
-          if [ "$current_main" != "$GITHUB_SHA" ]; then
-            printf '%s\n' 'Skipping phone release because main has advanced.'
-            exit 0
-          fi
-          version="$(scripts/select-release-version.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA")"
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+        run: make android-ci-test
       - name: Build the optimized ARM64 release app
         env:
           ORG_GRADLE_PROJECT_voxgolemCaptureTiming: 'false'
-          ANDROID_APP_VERSION: ${{ steps.release_version.outputs.version }}
+          ANDROID_APP_VERSION: ${{ needs.plan.outputs.phone_version }}
         run: make android-release
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
@@ -151,6 +175,9 @@ jobs:
           if-no-files-found: error
 
   wear-test:
+    needs: [plan, validation-plan]
+    if: >-
+      !cancelled() && !failure() && (needs.plan.outputs.wear || needs.validation-plan.outputs.wear) == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -179,7 +206,12 @@ jobs:
           if-no-files-found: error
 
   paired-apks:
-    needs: [android-artifact, wear-test]
+    needs: [plan, validation-plan, android-artifact, wear-test]
+    if: >-
+      !cancelled() && !failure() && needs.android-artifact.result == 'success' &&
+      (needs.wear-test.result == 'success' || ((needs.plan.outputs.wear || needs.validation-plan.outputs.wear) == 'false' && needs.wear-test.result == 'skipped'))
+    env:
+      PAIR_WEAR: ${{ needs.wear-test.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -190,6 +222,7 @@ jobs:
           name: phone-ci-signing-inputs
           path: apps/android-tauri/src-tauri/gen/android/app/build/outputs
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: env.PAIR_WEAR == 'true'
         with:
           name: wear-ci-signing-inputs
           path: apps/wear/app/build/outputs/apk
@@ -202,10 +235,11 @@ jobs:
           fi
           keytool -genkeypair -keystore "$ANDROID_USER_HOME/debug.keystore" -alias androiddebugkey \
             -storepass android -keypass android -keyalg RSA -validity 10000 -dname 'CN=VoxGolem CI Trial'
-          for apk in \
-            apps/android-tauri/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk \
-            apps/wear/app/build/outputs/apk/debug/app-debug.apk \
-            apps/wear/app/build/outputs/apk/performance/app-performance.apk; do
+          apks=(apps/android-tauri/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk)
+          if [ "$PAIR_WEAR" = true ]; then
+            apks+=(apps/wear/app/build/outputs/apk/{debug/app-debug,performance/app-performance}.apk)
+          fi
+          for apk in "${apks[@]}"; do
             "$tools/apksigner" verify "$apk"
             bash scripts/sign-android-apk.sh "$apk" "$apk.paired" --ks "$ANDROID_USER_HOME/debug.keystore" \
               --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android
@@ -238,11 +272,13 @@ jobs:
           grep '^Signer #1 certificate SHA-256 digest:' android-optimized-ci/signature.txt > android-optimized-ci/release-cert.txt
           grep '^Signer #1 certificate SHA-256 digest:' android-optimized-ci/debug-signature.txt > android-optimized-ci/debug-cert.txt
           cmp android-optimized-ci/release-cert.txt android-optimized-ci/debug-cert.txt
-          for variant in debug performance; do
-            "$tools/apksigner" verify --print-certs "apps/wear/app/build/outputs/apk/$variant/app-$variant.apk" \
-              | grep '^Signer #1 certificate SHA-256 digest:' > "android-optimized-ci/wear-$variant-cert.txt"
-            cmp android-optimized-ci/release-cert.txt "android-optimized-ci/wear-$variant-cert.txt"
-          done
+          if [ "$PAIR_WEAR" = true ]; then
+            for variant in debug performance; do
+              "$tools/apksigner" verify --print-certs "apps/wear/app/build/outputs/apk/$variant/app-$variant.apk" \
+                | grep '^Signer #1 certificate SHA-256 digest:' > "android-optimized-ci/wear-$variant-cert.txt"
+              cmp android-optimized-ci/release-cert.txt "android-optimized-ci/wear-$variant-cert.txt"
+            done
+          fi
           "$tools/aapt" dump badging "$apk" > android-optimized-ci/badging.txt
           grep -q "^package: name='dev.gitblame.voxgolem.android' " android-optimized-ci/badging.txt
           grep -Fx "native-code: 'arm64-v8a'" android-optimized-ci/badging.txt
@@ -279,19 +315,25 @@ jobs:
           path: android-optimized-ci
           if-no-files-found: error
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        if: env.PAIR_WEAR == 'true'
         with:
           overwrite: true
           name: vox-golem-wear-debug
           path: apps/wear/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        if: env.PAIR_WEAR == 'true'
         with:
           overwrite: true
           name: vox-golem-wear-performance
           path: apps/wear/app/build/outputs/apk/performance/app-performance.apk
 
   native-artifact:
+    needs: [plan, validation-plan]
+    if: >-
+      !cancelled() && !failure() && (needs.plan.outputs.desktop || needs.validation-plan.outputs.desktop) == 'true'
     runs-on: ubuntu-24.04
     env:
+      CI_DESKTOP_VERSION: ${{ needs.plan.outputs.desktop_version }}
       VOXGOLEM_SMOKE_NAMESPACE_MODE: privileged-network
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -308,8 +350,7 @@ jobs:
       - name: Determine application version
         id: app_version
         run: |
-          commit_timestamp="$(git show -s --format=%ct HEAD)"
-          version="$(scripts/release-version.sh "$commit_timestamp" "$GITHUB_RUN_NUMBER")"
+          version="$(make -s app-version)"
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Build updater AppImage
         env:
@@ -329,14 +370,23 @@ jobs:
           test "${#appimages[@]}" -eq 1
           cp "${appimages[0]}" dist/VoxGolem.AppImage
           printf '%s\n' "$APP_VERSION" > dist/APP_VERSION
-          tar -C dist -czf vox-golem-linux.tar.gz VoxGolem VoxGolem.AppImage APP_VERSION
+          printf '%s\n' "$GITHUB_SHA" > dist/SOURCE_SHA
+          tar -C dist -czf vox-golem-linux.tar.gz VoxGolem VoxGolem.AppImage APP_VERSION SOURCE_SHA
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
+          overwrite: true
+          compression-level: 0
+          if-no-files-found: error
           name: vox-golem-linux
           path: vox-golem-linux.tar.gz
 
   windows-artifact:
+    needs: [plan, validation-plan]
+    if: >-
+      !cancelled() && !failure() && (needs.plan.outputs.desktop || needs.validation-plan.outputs.desktop) == 'true'
     runs-on: ubuntu-24.04
+    env:
+      CI_DESKTOP_VERSION: ${{ needs.plan.outputs.desktop_version }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -357,13 +407,22 @@ jobs:
             '49471b9debdee4751ebb4caf6b705cc4c678eebfaecefbe56362258893f85859' 'nsis-common_3.09-4ubuntu1_all.deb' \
             '9e061bef1a8b611aeb2ea76d9a3bd7722b960ca1a9dff8e38d2ab51e5a8f5e5b' 'nsis_3.09-4ubuntu1_amd64.deb' | sha256sum -c -
           sudo apt-get install -y ./nsis-common_3.09-4ubuntu1_all.deb ./nsis_3.09-4ubuntu1_amd64.deb
-          cargo install cargo-xwin --version 0.23.1 --locked
+      - name: Cache the pinned Windows cross compiler
+        id: xwin
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/xwin/bin/cargo-xwin
+          key: xwin-ubuntu24-${{ runner.arch }}-0.23.1-rust-1.95.0
+      - if: steps.xwin.outputs.cache-hit != 'true'
+        run: cargo install cargo-xwin --version 0.23.1 --locked --root "$RUNNER_TEMP/xwin"
+      - run: |
+          "$RUNNER_TEMP/xwin/bin/cargo-xwin" --version | grep -F '0.23.1'
+          echo "$RUNNER_TEMP/xwin/bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/ci-tauri
       - name: Determine application version
         id: app_version
         run: |
-          commit_timestamp="$(git show -s --format=%ct HEAD)"
-          version="$(scripts/release-version.sh "$commit_timestamp" "$GITHUB_RUN_NUMBER")"
+          version="$(make -s app-version)"
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Build and verify Windows installer
         env:
@@ -379,16 +438,24 @@ jobs:
           mkdir windows-package
           cp "$source" "windows-package/$asset"
           printf '%s\n' "$APP_VERSION" > windows-package/APP_VERSION
+          printf '%s\n' "$GITHUB_SHA" > windows-package/SOURCE_SHA
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
+          overwrite: true
+          compression-level: 0
+          if-no-files-found: error
           name: vox-golem-windows
           path: windows-package
 
   mobile-release:
-    needs: [test, android-artifact, paired-apks]
-    if: needs.android-artifact.outputs.release_version != ''
+    needs: [plan, test, android-artifact, paired-apks]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.plan.result == 'success' && needs.plan.outputs.phone_version != '' &&
+      needs.test.result == 'success' && needs.android-artifact.result == 'success' &&
+      needs.paired-apks.result == 'success'
     env:
-      ANDROID_APP_VERSION: ${{ needs.android-artifact.outputs.release_version }}
+      ANDROID_APP_VERSION: ${{ needs.plan.outputs.phone_version }}
     runs-on: ubuntu-24.04
     environment: android-release
     concurrency:
@@ -419,11 +486,14 @@ jobs:
         run: bash scripts/publish-android-release.sh publish
 
   desktop-release:
-    needs: [test, native-artifact, windows-artifact]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [plan, test, native-artifact, windows-artifact]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.desktop_version != '' &&
+      needs.test.result == 'success' && needs.native-artifact.result == 'success' &&
+      needs.windows-artifact.result == 'success'
     uses: ./.github/workflows/release.yml
     with:
-      ci_verified: true
+      version: ${{ needs.plan.outputs.desktop_version }}
     permissions:
       contents: write
     secrets:

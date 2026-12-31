@@ -6,6 +6,17 @@ if [ "$#" -ne 2 ]; then
   exit 2
 fi
 
+# Release builds use the version selected by the CI plan. Other builds keep
+# the commit-date/run-number identity.
+if [ -n "${CI_DESKTOP_VERSION:-}" ]; then
+  [[ "$CI_DESKTOP_VERSION" =~ ^[0-9]{4}\.[1-9][0-9]?\.[1-9][0-9]?-[1-9][0-9]*$ ]] || {
+    printf '%s\n' 'Invalid CI desktop version.' >&2
+    exit 2
+  }
+  printf '%s\n' "$CI_DESKTOP_VERSION"
+  exit 0
+fi
+
 timestamp="$1"
 run_number="$2"
 case "$timestamp" in ''|*[!0-9]*) printf '%s\n' 'Commit timestamp must be an integer.' >&2; exit 2;; esac

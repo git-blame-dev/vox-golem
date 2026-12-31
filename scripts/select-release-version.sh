@@ -19,7 +19,7 @@ if ! gh api --paginate "repos/$repository/releases?per_page=100" --jq '.[]' > "$
   exit 1
 fi
 
-python3 - "$releases_file" "$target_sha" "$release_date" "$channel" <<'PY'
+python3 -B - "$releases_file" "$target_sha" "$release_date" "$channel" "$(dirname "$0")" <<'PY'
 import datetime
 import json
 import os
@@ -28,7 +28,7 @@ import re
 import subprocess
 import sys
 
-source, target_sha, release_date, channel = sys.argv[1:]
+source, target_sha, release_date, channel, scripts = sys.argv[1:]
 date_match = re.fullmatch(r"(\d{4})\.([1-9]\d?)\.([1-9]\d?)", release_date)
 if not date_match:
     raise SystemExit(f"release date is not canonical: {release_date}")
@@ -97,47 +97,17 @@ for line_number, line in enumerate(pathlib.Path(source).read_text().splitlines()
         same_source.append((version, release["prerelease"], tag))
 
 latest = max(published, key=published.get, default="")
-if os.environ.get("RELEASE_IF_CHANGED") == "1" and published:
+planning = os.environ.get("RELEASE_PLAN") == "1"
+require_wear = True
+if (planning or os.environ.get("RELEASE_IF_CHANGED") == "1") and published:
     _, baseline_tag = published[latest]
     baseline = f"refs/tags/{baseline_tag}^{{commit}}"
     subprocess.run(["git", "merge-base", "--is-ancestor", baseline, target_sha], check=True)
-    changed = subprocess.check_output([
-        "git", "diff", "--no-renames", "--name-only", "-z", baseline, target_sha, "--",
-    ]).split(b"\0")
-
-    def affects_channel(path):
-        if not path or path.endswith((".md", ".mdx")):
-            return False
-        parts = path.split("/")
-        name = parts[-1]
-        if (path.startswith(("docs/", "tools/", ".github/"))
-                or any(part in {"test", "tests", "androidTest", "benchmark", "benchmarkTest", "examples"} for part in parts)
-                or name.startswith(("test-", "test_", "benchmark-"))
-                or name.endswith(("_test.rs", "_tests.rs"))
-                or re.search(r"\.(?:test|spec)\.[^.]+$", name)
-                or path in {"scripts/select-release-version.sh", "scripts/publish-android-release.sh",
-                            "scripts/publish-draft-release.sh", "scripts/preflight-release.sh",
-                            "scripts/android-e2e-smoke.py", "scripts/linux-smoke.sh",
-                            "scripts/prepare-synthetic-speech-tools.sh"}):
-            return False
-        if path in {"apps/desktop-tauri/src-tauri/icons/icon.svg", "apps/desktop-tauri/src-tauri/icons/icon.png"}:
-            return True
-        if path.startswith("apps/wear/"):
-            return False
-        if path.startswith(("apps/android-tauri/", "scripts/android-version-code.sh",
-                            "scripts/prepare-android-capture.py", "scripts/sign-android-apk.sh",
-                            "scripts/generate-mobile-cues.py", "crates/assistant-android/", "crates/assistant-plugin/",
-                            "crates/capture-android/", "crates/capture-plugin/", "crates/voice-android/",
-                            "crates/wear-assistant-native/")):
-            return android
-        if path.startswith(("apps/desktop-tauri/", "crates/audio/", "crates/model/", "scripts/windows-cross/",
-                            "scripts/prepare-tauri-windows-resources.sh", "scripts/customize-windows-nsis-template.py",
-                            "scripts/prepare-update-appdir.sh", "scripts/prepare-tauri-bundler-tool.sh",
-                            "scripts/finalize-release-assets.sh", "scripts/generate-update-manifest.sh")):
-            return not android
-        return True
-
-    if not any(affects_channel(os.fsdecode(path)) for path in changed):
+    sys.path.insert(0, scripts)
+    from ci_plan import impact
+    affected = impact(baseline, target_sha, release=True)
+    require_wear = "wear" in affected
+    if channel not in affected:
         print(f"No release changes since {baseline_tag}.", file=sys.stderr)
         sys.exit(0)
 
@@ -152,7 +122,9 @@ else:
     tag = f"v{version}-android" if android else f"v{version}"
 
 candidate = os.environ.get("ANDROID_PUBLISH_VERSION")
-if android and candidate:
+if planning:
+    print(json.dumps({"version": version, "wear": require_wear}))
+elif android and candidate:
     existing = published[candidate][1] if candidate in published else ""
     print(json.dumps({"tag": tag, "latest": latest, "existing": existing}))
 else:
