@@ -8,7 +8,6 @@ repo="${GITHUB_REPOSITORY:?}"
 source="${GITHUB_SHA:?}"
 version="${ANDROID_APP_VERSION:?Release version from the build is required}"
 version_code="$(bash scripts/android-version-code.sh "$version")"
-tag="mobile-v$version"
 test "$(git rev-parse HEAD)" = "$source"
 apk="vox-golem-android-$version-arm64-v8a.apk"
 cert=android-release-certificate.pem
@@ -21,12 +20,6 @@ if [ "$phase" = prepare ]; then
     printf '%s\n' 'Skipping Android publication because main has advanced.'
     exit 0
   fi
-  published="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
-  latest="$(sed -nE 's/^mobile-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?)$/\1/p' <<< "$published" | sort -V | tail -n 1)"
-  if grep -Fxq "$tag" <<< "$published" && [ "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$source" ]; then
-    printf 'Android %s is already published for %s.\n' "$version" "$source"
-    exit 0
-  fi
   if [[ "$version" != *-* ]]; then
     printf 'New Android releases require a calendar version (YYYY.M.D-N).\n' >&2
     exit 1
@@ -37,6 +30,14 @@ if [ "$phase" = prepare ]; then
     printf 'Android release date %s is in the future.\n' "$release_date" >&2
     exit 1
   fi
+  plan="$(RELEASE_CHANNEL=android ANDROID_PUBLISH_VERSION="$version" bash scripts/select-release-version.sh "$repo" "$source" "$release_date")"
+  tag="$(jq -er .tag <<< "$plan")"
+  latest="$(jq -er .latest <<< "$plan")"
+  existing="$(jq -er .existing <<< "$plan")"
+  if [ -n "$existing" ] && [ "$(gh api "repos/$repo/commits/$existing" --jq .sha)" = "$source" ]; then
+    printf 'Android %s is already published for %s.\n' "$version" "$source"
+    exit 0
+  fi
   if [ -n "$latest" ]; then
     previous_code="$(bash scripts/android-version-code.sh "$latest")"
     if [ "$version_code" -le "$previous_code" ]; then
@@ -44,13 +45,13 @@ if [ "$phase" = prepare ]; then
       exit 1
     fi
   fi
-  expected_version="$(RELEASE_TAG_PREFIX=mobile-v bash scripts/select-release-version.sh "$repo" "$source" "$release_date")"
-  if [ "$version" != "$expected_version" ]; then
-    printf 'Android release version %s does not match the allocated calendar version %s. Rerun CI to rebuild with a fresh version.\n' "$version" "$expected_version" >&2
+  if [[ "$tag" != "v$version-android" && "$tag" != "mobile-v$version" ]]; then
+    printf 'Android release version %s does not match the allocated tag %s. Rerun CI to rebuild with a fresh version.\n' "$version" "$tag" >&2
     exit 1
   fi
 
   mkdir "$work" "$work/release" "$work/existing" "$work/draft"
+  printf '%s\n' "$tag" > "$work/tag"
   gh run download "${GITHUB_RUN_ID:?}" --repo "$repo" --name vox-golem-android-optimized-ci-arm64-debug-key --dir "$work/ci"
   (cd "$work/ci" && sha256sum --strict -c SHA256SUMS && test -s mapping.txt)
 
@@ -88,6 +89,8 @@ if [ "$phase" = sign ]; then
 fi
 
 test "$phase" = publish
+tag="$(cat "$work/tag")"
+[[ "$tag" == "v$version-android" || "$tag" == "mobile-v$version" ]]
 test "$(gh api "repos/$repo/commits/main" --jq .sha)" = "$source"
 desktop_tag="$(gh api "repos/$repo/releases/latest" --jq .tag_name)"
 [[ "$desktop_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]
@@ -96,7 +99,7 @@ test -z "$remote_tag" || test "${remote_tag%%$'\t'*}" = "$source"
 draft="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\")")"
 if [ -z "$draft" ]; then
   gh release create "$tag" --repo "$repo" --target "$source" --draft --latest=false \
-    --title "VoxGolem Mobile $version" --notes "Signed ARM64 Android release from $source."
+    --title "VoxGolem v$version · Android" --notes "Signed ARM64 Android release from $source."
 else
   jq -e --arg source "$source" '.draft and (.prerelease | not) and .target_commitish == $source' <<< "$draft" >/dev/null
 fi

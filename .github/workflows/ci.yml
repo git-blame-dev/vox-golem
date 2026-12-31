@@ -124,7 +124,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ANDROID_RELEASE_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG_PREFIX: mobile-v
+          RELEASE_CHANNEL: android
           RELEASE_IF_CHANGED: '1'
         run: |
           current_main="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"

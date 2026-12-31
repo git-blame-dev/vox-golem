@@ -873,10 +873,26 @@ selected_version="$(
 test "$selected_version" = '2026.9.17-5'
 mobile_history="$selector_history"$'\n''{"draft":true,"prerelease":false,"tag_name":"mobile-v2026.9.17-2","target_commitish":"mobile-draft"}'
 selected_version="$(
-  PATH="$temp_dir/release-api-bin:$PATH" RELEASE_TAG_PREFIX=mobile-v FAKE_GH_RELEASES="$mobile_history" \
+  PATH="$temp_dir/release-api-bin:$PATH" RELEASE_CHANNEL=android FAKE_GH_RELEASES="$mobile_history" \
     "$root/scripts/select-release-version.sh" example/repository new-source 2026.9.17
 )"
 test "$selected_version" = '2026.9.17-3'
+(
+  export PATH="$temp_dir/release-api-bin:$PATH"
+  export FAKE_GH_RELEASES="$mobile_history"$'\n''{"draft":false,"prerelease":false,"tag_name":"v2026.9.17-9-android","target_commitish":"phone-source"}'
+  select_version() {
+    "$root/scripts/select-release-version.sh" example/repository "$1" 2026.9.17
+  }
+  test "$(select_version new-source)" = 2026.9.17-5
+  export RELEASE_CHANNEL=android
+  test "$(select_version new-source)" = 2026.9.17-10
+  export ANDROID_PUBLISH_VERSION=2026.9.17-9
+  select_version new-source | jq -e '.tag == "v2026.9.17-10-android" and .latest == "2026.9.17-9" and .existing == "v2026.9.17-9-android"' >/dev/null
+  select_version mobile-draft | jq -e '.tag == "mobile-v2026.9.17-2"' >/dev/null
+  select_version phone-source | jq -e '.tag == "v2026.9.17-9-android"' >/dev/null
+  FAKE_GH_RELEASES+=$'\n''{"draft":true,"prerelease":false,"tag_name":"mobile-v2026.9.17-9","target_commitish":"conflict"}'
+  if select_version new-source; then exit 1; fi
+)
 (
   mkdir "$temp_dir/release-eligibility"
   cd "$temp_dir/release-eligibility"
@@ -891,41 +907,45 @@ test "$selected_version" = '2026.9.17-3'
   export FAKE_GH_RELEASES='{"draft":false,"prerelease":false,"tag_name":"mobile-v2026.9.17-2","target_commitish":"main"}
 {"draft":false,"prerelease":false,"tag_name":"v2026.9.17-7","target_commitish":"main"}'
   plan() {
-    RELEASE_TAG_PREFIX="$1" "$root/scripts/select-release-version.sh" example/repository HEAD 2026.9.17
+    RELEASE_CHANNEL="$1" "$root/scripts/select-release-version.sh" example/repository HEAD 2026.9.17
   }
   touch README.md
   git add README.md
   git commit -qm docs
-  test -z "$(plan mobile-v)"
-  test -z "$(plan v)"
+  test -z "$(plan android)"
+  test -z "$(plan desktop)"
   mkdir -p apps/desktop-tauri/src-tauri/icons
   touch apps/desktop-tauri/src-tauri/icons/icon.svg
   git add apps/desktop-tauri
   git commit -qm icon
-  test "$(plan mobile-v)" = 2026.9.17-3
-  test "$(plan v)" = 2026.9.17-8
+  test "$(plan android)" = 2026.9.17-3
+  test "$(plan desktop)" = 2026.9.17-8
   git revert --no-edit HEAD >/dev/null
   mkdir -p apps/android-tauri
   touch apps/android-tauri/build.gradle
   git add apps/android-tauri
   git commit -qm phone
-  test "$(plan mobile-v)" = 2026.9.17-3
-  test -z "$(plan v)"
+  test "$(plan android)" = 2026.9.17-3
+  test -z "$(plan desktop)"
   git revert --no-edit HEAD >/dev/null
   mkdir -p scripts
   touch scripts/prepare-tauri-windows-resources.sh
   git add scripts
   git commit -qm desktop
-  test -z "$(plan mobile-v)"
-  test "$(plan v)" = 2026.9.17-8
+  test -z "$(plan android)"
+  test "$(plan desktop)" = 2026.9.17-8
   git revert --no-edit HEAD >/dev/null
   mkdir -p crates/core/src
   touch crates/core/src/models.rs
   git add crates/core
   git commit -qm shared
   git commit -qm 'Unrelated follow-up' --allow-empty
-  test "$(plan mobile-v)" = 2026.9.17-3
-  test "$(plan v)" = 2026.9.17-8
+  test "$(plan android)" = 2026.9.17-3
+  test "$(plan desktop)" = 2026.9.17-8
+  git tag v2026.9.17-3-android
+  FAKE_GH_RELEASES+=$'\n''{"draft":false,"prerelease":false,"tag_name":"v2026.9.17-3-android","target_commitish":"main"}'
+  test -z "$(plan android)"
+  test "$(plan desktop)" = 2026.9.17-8
 )
 android_code() { bash "$root/scripts/android-version-code.sh" "$1"; }
 test "$(android_code 0.1.3)" = 1003
@@ -950,8 +970,6 @@ set -euo pipefail
 case "$*" in
   'api --paginate repos/example/repository/releases?per_page=100 --jq .[]')
     printf '%s\n' '{"draft":false,"prerelease":false,"tag_name":"mobile-v2026.9.17-1","target_commitish":"published"}' ;;
-  'api --paginate repos/example/repository/releases?per_page=100 --jq '*)
-    printf '%s\n' mobile-v2026.9.17-1 ;;
   'api repos/example/repository/commits/main --jq .sha')
     printf '%s\n' "$GITHUB_SHA" ;;
   'api repos/example/repository/commits/mobile-v2026.9.17-1 --jq .sha')
@@ -976,6 +994,7 @@ EOF
   export ANDROID_APP_VERSION=2026.9.17-2
   bash scripts/publish-android-release.sh prepare
   grep -Fx 'eligible=true' "$GITHUB_OUTPUT"
+  grep -Fx 'v2026.9.17-2-android' "$RUNNER_TEMP/voxgolem-mobile-release/tag"
 )
 selected_version="$(
   PATH="$temp_dir/release-api-bin:$PATH" \
