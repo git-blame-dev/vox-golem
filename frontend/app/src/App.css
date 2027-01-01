@@ -171,7 +171,8 @@
 
 .conversation__jump {
   position: absolute;
-  right: 1.5rem;
+  left: 50%;
+  translate: -50% 0;
   bottom: 1rem;
   z-index: 4;
   border: 1px solid var(--border-strong);
@@ -185,12 +186,6 @@
   font-size: 0.82em;
   min-width: 44px;
   min-height: 44px;
-}
-
-.shell[data-platform='desktop'] .conversation__jump {
-  right: auto;
-  left: 50%;
-  translate: -50% 0;
 }
 
 .conversation__jump:focus-visible {
@@ -595,10 +590,6 @@
     flex-direction: column;
     gap: 0.25rem;
   }
-
-  .conversation__jump {
-    right: 1rem;
-  }
 }
 
 @media (max-width: 599px) {
@@ -788,16 +779,18 @@
   border-radius: 50%;
   box-shadow: 0 2px 6px rgb(0 0 0 / .16);
 }
-.shell[data-platform='android'] .conversation-region { grid-area: 1 / 1 / 4 / 2; }
+.shell[data-platform='android'] .conversation-region {
+  grid-area: 1 / 1 / 4 / 2;
+  --composer-clearance: calc(var(--composer-height, 9rem) + .5rem);
+}
 .shell[data-platform='android'] .conversation {
   --start-space: calc(var(--top-clearance) + .75rem);
-  --end-space: calc(var(--composer-height, 9rem) + .5rem);
-  padding-block: var(--start-space) var(--end-space);
-  scroll-padding-block: var(--start-space) var(--end-space);
+  padding-block: var(--start-space) var(--composer-clearance);
+  scroll-padding-block: var(--start-space) var(--composer-clearance);
 }
 .shell[data-platform='android'] .conversation-notice:not(:empty) { margin-top: var(--top-clearance); }
 .shell[data-platform='android'] .conversation-region:has(.conversation-notice:not(:empty)) .conversation { --start-space: .75rem; }
-.shell[data-platform='android'] .conversation__jump { bottom: calc(var(--composer-height, 9rem) + .5rem); }
+.shell[data-platform='android'] .conversation__jump { bottom: var(--composer-clearance); }
 .shell[data-platform='android'] .composer {
   grid-area: 3 / 1;
   z-index: 6;

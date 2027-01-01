@@ -24,10 +24,15 @@ let root: Root | null = null
 let container: HTMLElement | null = null
 const initialTimingEnv = import.meta.env['VITE_VOXGOLEM_TIMING'] ?? ''
 
-function appStyleRules(): CSSStyleRule[] {
+function installAppStyles() {
   const style = document.createElement('style')
   style.textContent = readFileSync('src/App.css', 'utf8')
   document.head.append(style)
+  return style
+}
+
+function appStyleRules(): CSSStyleRule[] {
+  const style = installAppStyles()
   try {
     return Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
   } finally { style.remove() }
@@ -475,6 +480,21 @@ describe('Android App lifecycle', () => {
     expect(container.querySelector('.answer-stage__answer')?.textContent).toBe('Synthetic saved answer')
     expect(container.querySelector('.answer-stage h2')).toBeNull()
     expect(container.querySelector('.answer-stage [data-status="completed"]')).toBeNull()
+  })
+
+  it.each(['desktop', 'android'])('centers Jump to latest over the %s composer', (platform) => {
+    container = document.createElement('div')
+    container.className = 'shell'
+    container.dataset['platform'] = platform
+    container.innerHTML = '<div class="conversation-region"><button class="conversation__jump">Jump to latest</button></div>'
+    document.body.append(container)
+    const style = installAppStyles()
+    try {
+      const jump = getComputedStyle(container.querySelector('button')!)
+      expect(jump.left).toBe('50%')
+      expect(jump.translate).toBe('-50% 0')
+      if (platform === 'android') expect(jump.minHeight).toBe('48px')
+    } finally { style.remove() }
   })
 
   it('keeps a 48px primary action in the shared two-row composer and grows long drafts without truncation', async () => {
