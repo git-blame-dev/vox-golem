@@ -2028,27 +2028,8 @@ mod tests {
     #[test]
     fn defaults_runtime_file_logging_to_disabled() {
         let temp = TempDir::new();
-        let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
-        let silero_vad_model = model_dir.join("silero-vad.onnx");
-        let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
-
-        fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
-        create_file(&wake_word_model_path);
-        create_file(&silero_vad_model);
-        create_file(&opencode_path);
-
-        fs::write(
-            &config_path,
-            render_opencode_config(
-                &wake_word_model_path,
-                &model_dir,
-                &silero_vad_model,
-                &opencode_path,
-            ),
-        )
-        .expect("config fixture should be written");
+        fs::write(&config_path, opencode_fixture(&temp)).expect("config fixture should be written");
 
         let result = load_runtime_config(Some(&config_path)).expect("valid config should load");
 
@@ -2058,28 +2039,10 @@ mod tests {
     #[test]
     fn loads_runtime_file_logging_when_enabled() {
         let temp = TempDir::new();
-        let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
-        let silero_vad_model = model_dir.join("silero-vad.onnx");
-        let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
-
-        fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
-        create_file(&wake_word_model_path);
-        create_file(&silero_vad_model);
-        create_file(&opencode_path);
-
         fs::write(
             &config_path,
-            format!(
-                "{}\n[logging]\nenabled = true\n",
-                render_opencode_config(
-                    &wake_word_model_path,
-                    &model_dir,
-                    &silero_vad_model,
-                    &opencode_path,
-                )
-            ),
+            format!("{}\n[logging]\nenabled = true\n", opencode_fixture(&temp)),
         )
         .expect("config fixture should be written");
 
@@ -2091,26 +2054,10 @@ mod tests {
     #[test]
     fn reports_parse_failure_for_zero_silence_timeout() {
         let temp = TempDir::new();
-        let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
-        let silero_vad_model = model_dir.join("silero-vad.onnx");
-        let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
-
-        fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
-        create_file(&wake_word_model_path);
-        create_file(&silero_vad_model);
-        create_file(&opencode_path);
-
         fs::write(
             &config_path,
-            format!(
-                "wake_word_model_path = \"{}\"\nparakeet_model_dir = \"{}\"\nsilero_vad_model = \"{}\"\nsilence_timeout_ms = 0\nresponse_backend = \"opencode\"\n\n[opencode]\npath = \"{}\"\n",
-                escape_path(&wake_word_model_path),
-                escape_path(&model_dir),
-                escape_path(&silero_vad_model),
-                escape_path(&opencode_path),
-            ),
+            format!("silence_timeout_ms = 0\n{}", opencode_fixture(&temp)),
         )
         .expect("config fixture should be written");
 
@@ -2126,25 +2073,12 @@ mod tests {
     #[test]
     fn loads_custom_voice_timeouts() {
         let temp = TempDir::new();
-        let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
-        let silero_vad_model = model_dir.join("silero-vad.onnx");
-        let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
-
-        fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
-        create_file(&wake_word_model_path);
-        create_file(&silero_vad_model);
-        create_file(&opencode_path);
-
         fs::write(
             &config_path,
             format!(
-                "wake_word_model_path = \"{}\"\nparakeet_model_dir = \"{}\"\nsilero_vad_model = \"{}\"\ninitial_silence_timeout_ms = 3500\nsilence_timeout_ms = 750\nresponse_backend = \"opencode\"\n\n[opencode]\npath = \"{}\"\n",
-                escape_path(&wake_word_model_path),
-                escape_path(&model_dir),
-                escape_path(&silero_vad_model),
-                escape_path(&opencode_path),
+                "initial_silence_timeout_ms = 3500\nsilence_timeout_ms = 925\n{}",
+                opencode_fixture(&temp)
             ),
         )
         .expect("config fixture should be written");
@@ -2152,7 +2086,7 @@ mod tests {
         let result = load_runtime_config(Some(&config_path)).expect("valid config should load");
 
         assert_eq!(result.initial_silence_timeout_ms, 3_500);
-        assert_eq!(result.silence_timeout_ms, 750);
+        assert_eq!(result.silence_timeout_ms, 925);
     }
 
     #[test]
@@ -2195,25 +2129,12 @@ mod tests {
     #[test]
     fn reports_parse_failure_for_silence_timeout_above_js_safe_integer() {
         let temp = TempDir::new();
-        let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
-        let silero_vad_model = model_dir.join("silero-vad.onnx");
-        let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
-
-        fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
-        create_file(&wake_word_model_path);
-        create_file(&silero_vad_model);
-        create_file(&opencode_path);
-
         fs::write(
             &config_path,
             format!(
-                "wake_word_model_path = \"{}\"\nparakeet_model_dir = \"{}\"\nsilero_vad_model = \"{}\"\nsilence_timeout_ms = 9007199254740992\nresponse_backend = \"opencode\"\n\n[opencode]\npath = \"{}\"\n",
-                escape_path(&wake_word_model_path),
-                escape_path(&model_dir),
-                escape_path(&silero_vad_model),
-                escape_path(&opencode_path),
+                "silence_timeout_ms = 9007199254740992\n{}",
+                opencode_fixture(&temp)
             ),
         )
         .expect("config fixture should be written");
@@ -2266,14 +2187,8 @@ mod tests {
     #[test]
     fn reports_missing_backend_table_for_selected_backend() {
         let temp = TempDir::new();
-        let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
-        let silero_vad_model = model_dir.join("silero-vad.onnx");
+        let (model_dir, wake_word_model_path, silero_vad_model) = create_voice_models(&temp);
         let config_path = temp.path().join("config.toml");
-
-        fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
-        create_file(&wake_word_model_path);
-        create_file(&silero_vad_model);
 
         fs::write(
             &config_path,
@@ -2322,14 +2237,8 @@ mod tests {
     #[test]
     fn reports_missing_opencode_table_for_selected_backend() {
         let temp = TempDir::new();
-        let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
-        let silero_vad_model = model_dir.join("silero-vad.onnx");
+        let (model_dir, wake_word_model_path, silero_vad_model) = create_voice_models(&temp);
         let config_path = temp.path().join("config.toml");
-
-        fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
-        create_file(&wake_word_model_path);
-        create_file(&silero_vad_model);
 
         fs::write(
             &config_path,
@@ -2355,34 +2264,15 @@ mod tests {
     #[test]
     fn loads_valid_opencode_backend_config() {
         let temp = TempDir::new();
-        let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
-        let silero_vad_model = model_dir.join("silero-vad.onnx");
-        let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
-
-        fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
-        create_file(&wake_word_model_path);
-        create_file(&silero_vad_model);
-        create_file(&opencode_path);
-
-        fs::write(
-            &config_path,
-            render_opencode_config(
-                &wake_word_model_path,
-                &model_dir,
-                &silero_vad_model,
-                &opencode_path,
-            ),
-        )
-        .expect("config fixture should be written");
+        fs::write(&config_path, opencode_fixture(&temp)).expect("config fixture should be written");
 
         let result = load_runtime_config(Some(&config_path)).expect("valid config should load");
 
         assert_eq!(
             result.response_backend,
             ResponseBackendConfig::Opencode {
-                path: opencode_path,
+                path: temp.path().join("opencode.exe"),
             }
         );
     }
@@ -2596,18 +2486,13 @@ sample_rate_hz = 0
     #[test]
     fn loads_valid_llama_cpp_backend_config() {
         let temp = TempDir::new();
-        let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
-        let silero_vad_model = model_dir.join("silero-vad.onnx");
+        let (model_dir, wake_word_model_path, silero_vad_model) = create_voice_models(&temp);
         let llama_dir = temp.path().join("llama");
         let server_path = llama_dir.join("llama-server.exe");
         let fast_model_path = model_dir.join("gemma-3-1b-it-Q4_K_M.gguf");
         let config_path = temp.path().join("config.toml");
 
-        fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
         fs::create_dir_all(&llama_dir).expect("llama directory fixture should be created");
-        create_file(&wake_word_model_path);
-        create_file(&silero_vad_model);
         create_file(&server_path);
         create_file(&fast_model_path);
 
@@ -2712,6 +2597,22 @@ sample_rate_hz = 0
         }
 
         fs::write(path, b"fixture").expect("file fixture should be written");
+    }
+
+    fn create_voice_models(temp: &TempDir) -> (PathBuf, PathBuf, PathBuf) {
+        let models = temp.path().join("models");
+        let wake = models.join("hey_jarvis.onnx");
+        let vad = models.join("silero-vad.onnx");
+        create_file(&wake);
+        create_file(&vad);
+        (models, wake, vad)
+    }
+
+    fn opencode_fixture(temp: &TempDir) -> String {
+        let (models, wake, vad) = create_voice_models(temp);
+        let opencode = temp.path().join("opencode.exe");
+        create_file(&opencode);
+        render_opencode_config(&wake, &models, &vad, &opencode)
     }
 
     fn render_opencode_config(

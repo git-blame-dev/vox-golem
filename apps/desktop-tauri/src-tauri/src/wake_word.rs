@@ -624,38 +624,21 @@ mod tests {
 
     #[test]
     fn livekit_detector_rejects_invalid_scores_and_resets_state() {
-        let scorer = FakeScorer {
-            scores: vec![f32::NAN],
-            seen_chunks: Vec::new(),
-        };
-        let mut detector = LiveKitDetector::new(scorer, 4, 0.5);
-
-        assert_eq!(
-            detector.process_samples(&[0.0; 8]),
-            Err(String::from(
-                "wake word classifier returned invalid confidence"
-            ))
-        );
-        assert_eq!(detector.latest_confidence(), None);
-
-        assert!(detector.scorer.seen_chunks.is_empty());
-    }
-
-    #[test]
-    fn livekit_detector_rejects_scores_above_one_without_triggering() {
-        let scorer = FakeScorer {
-            scores: vec![1.1],
-            seen_chunks: Vec::new(),
-        };
-        let mut detector = LiveKitDetector::new(scorer, 4, 0.5);
-
-        assert_eq!(
-            detector.process_samples(&[0.0; 8]),
-            Err(String::from(
-                "wake word classifier returned invalid confidence"
-            ))
-        );
-        assert_eq!(detector.latest_confidence(), None);
+        for score in [f32::NAN, -0.1, 1.1] {
+            let scorer = FakeScorer {
+                scores: vec![score],
+                seen_chunks: Vec::new(),
+            };
+            let mut detector = LiveKitDetector::new(scorer, 4, 0.5);
+            assert_eq!(
+                detector.process_samples(&[0.0; 4]),
+                Err(String::from(
+                    "wake word classifier returned invalid confidence"
+                )),
+            );
+            assert_eq!(detector.latest_confidence(), None);
+            assert!(detector.scorer.seen_chunks.is_empty());
+        }
     }
 
     #[test]
