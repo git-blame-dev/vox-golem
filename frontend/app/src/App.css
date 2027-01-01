@@ -378,6 +378,7 @@
   .conversation { width: min(100%, 820px); }
 }
 
+.prompt-composer--speech .prompt-composer__partial,
 .composer__input {
   width: 100%;
   box-sizing: border-box;
@@ -385,12 +386,15 @@
   border-radius: 0;
   border: 0;
   padding: 0.75rem;
-  resize: none;
   min-height: 44px;
   max-height: 30dvh;
-  overflow-y: auto !important;
   font: inherit;
   line-height: 1.5;
+}
+
+.composer__input {
+  resize: none;
+  overflow-y: auto !important;
   color: var(--text-primary);
   caret-color: var(--accent-primary);
   background: transparent;
@@ -421,6 +425,21 @@
   margin-top: 0.35rem;
   color: var(--text-muted);
   font-size: 0.8em;
+}
+
+/* Live speech sizes the empty field without becoming editable draft text. */
+.prompt-composer--speech .composer__input {
+  position: absolute;
+  inset: 0;
+  caret-color: transparent;
+}
+
+.prompt-composer--speech .prompt-composer__partial {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .composer__input:focus-visible {

@@ -187,6 +187,23 @@ describe('PromptComposer', () => {
     expect(input.selectionStart).toBe(input.value.length)
   })
 
+  it('shows live speech in the empty field without inserting it into the draft', () => {
+    const props = { value: '', placeholder: 'Ask Assistant…', onChange: () => undefined }
+    const container = render({ ...props, partialTranscript: 'live words', ghostSuffix: ' suggestion' })
+    const input = textarea(container)
+    expect(container.querySelector('.prompt-composer--speech .prompt-composer__partial')?.textContent).toBe('live words')
+    expect(container.querySelector('.prompt-composer__ghost')).toBeNull()
+    expect(input.placeholder).toBe('')
+    expect(input.value).toBe('')
+    act(() => roots[0]!.render(<PromptComposer {...props} value="draft" partialTranscript="live words" />))
+    expect(container.querySelector('.prompt-composer--speech')).toBeNull()
+    expect(input.value).toBe('draft')
+    expect(container.querySelector('.prompt-composer__partial')?.textContent).toBe('live words')
+    act(() => roots[0]!.render(<PromptComposer {...props} />))
+    expect(input.placeholder).toBe('Ask Assistant…')
+    expect(container.querySelector('.prompt-composer__partial')).toBeNull()
+  })
+
   it('announces partial transcripts and keeps the visual ghost decorative', () => {
     const container = render({ value: '', ghostSuffix: ' suggestion', partialTranscript: 'speaking now', 'aria-label': 'Prompt' })
     expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe('speaking now')

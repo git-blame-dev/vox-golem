@@ -36,7 +36,15 @@ export const PromptComposer = forwardRef<HTMLTextAreaElement, PromptComposerProp
   ...textareaProps
 }, forwardedRef) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const [completionVisible, setCompletionVisible] = useState(Boolean(ghostSuffix))
+  const partialRef = useRef<HTMLSpanElement>(null)
+  const inlineSpeech = Boolean(partialTranscript) && value.length === 0
+  const [showCompletion, setCompletionVisible] = useState(Boolean(ghostSuffix))
+  const completionVisible = showCompletion && !inlineSpeech
+
+  useLayoutEffect(() => {
+    const preview = partialRef.current
+    if (inlineSpeech && preview) preview.scrollTop = preview.scrollHeight
+  }, [inlineSpeech, partialTranscript, partialCompletionSuffix, typographyRevision])
 
   const updateCompletionVisibility = useCallback(() => {
     const textarea = textareaRef.current
@@ -58,10 +66,18 @@ export const PromptComposer = forwardRef<HTMLTextAreaElement, PromptComposerProp
       const capRows = maxRows === undefined ? Number.MAX_SAFE_INTEGER : Number(maxRows)
       if (![lineHeight, padding, borders, minRows, capRows].every(Number.isFinite) || lineHeight <= 0 || minRows <= 0 || capRows < minRows) return
 
-      textarea.style.height = 'auto'
       const minHeight = minRows * lineHeight + padding + borders
       const cssMaxHeight = Number.parseFloat(styles.maxHeight)
       const maxHeight = Math.min(capRows * lineHeight + padding + borders, Number.isFinite(cssMaxHeight) && cssMaxHeight > 0 ? cssMaxHeight : Number.MAX_SAFE_INTEGER)
+      const preview = partialRef.current
+      if (inlineSpeech && preview) {
+        textarea.style.height = '100%'
+        preview.style.maxHeight = `${maxHeight}px`
+        preview.scrollTop = preview.scrollHeight
+        return
+      }
+      if (preview) preview.style.maxHeight = ''
+      textarea.style.height = 'auto'
       const desiredHeight = textarea.scrollHeight + borders
       const height = Math.min(Math.max(desiredHeight, minHeight), maxHeight)
       textarea.style.height = `${height}px`
@@ -72,7 +88,7 @@ export const PromptComposer = forwardRef<HTMLTextAreaElement, PromptComposerProp
     resize()
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
-  }, [maxRows, rows, value, typographyRevision, updateCompletionVisibility])
+  }, [inlineSpeech, maxRows, rows, value, typographyRevision, updateCompletionVisibility])
 
   useEffect(() => {
     updateCompletionVisibility()
@@ -92,9 +108,10 @@ export const PromptComposer = forwardRef<HTMLTextAreaElement, PromptComposerProp
   }
 
   return (
-    <div className="prompt-composer">
+    <div className={inlineSpeech ? 'prompt-composer prompt-composer--speech' : 'prompt-composer'}>
       <textarea
         {...textareaProps}
+        placeholder={inlineSpeech ? undefined : textareaProps.placeholder}
         ref={(textarea) => {
           textareaRef.current = textarea
           if (typeof forwardedRef === 'function') forwardedRef(textarea)
@@ -119,7 +136,7 @@ export const PromptComposer = forwardRef<HTMLTextAreaElement, PromptComposerProp
           <span className="prompt-composer__ghost-prefix">{value}</span>{ghostSuffix}
         </span>
       )}
-      {partialTranscript && <span className="prompt-composer__partial" aria-live="polite">{partialTranscript}<span aria-hidden="true">{partialCompletionSuffix}</span></span>}
+      {partialTranscript && <span ref={partialRef} className="prompt-composer__partial" aria-live="polite">{partialTranscript}<span aria-hidden="true">{partialCompletionSuffix}</span></span>}
       <span id="prompt-completion-help" className="sr-only" aria-live="polite">
         {completionVisible ? 'Completion available. Press Tab to accept or Escape to dismiss.' : ''}
       </span>
