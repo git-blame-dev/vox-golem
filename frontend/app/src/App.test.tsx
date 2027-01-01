@@ -2284,6 +2284,7 @@ describe('App', () => {
     const shell = getShell(container)
 
     expect(shell.dataset['uiTheme']).toBe('dark')
+    expect(document.documentElement.dataset['uiTheme']).toBe('dark')
     await act(async () => { getButtonByLabel(container, 'Settings').click() })
     expect(getThemeRadio(container, 'dark').checked).toBe(true)
 
@@ -2295,6 +2296,7 @@ describe('App', () => {
     })
 
     expect(shell.dataset['uiTheme']).toBe('light')
+    expect(document.documentElement.dataset['uiTheme']).toBe('light')
     expect(getThemeRadio(container, 'light').checked).toBe(true)
     expect(invoked).toContainEqual({ command: 'set_ui_theme', args: { theme: 'light' } })
   })
@@ -2352,6 +2354,7 @@ describe('App', () => {
     })
 
     expect(shell.dataset['uiTheme']).toBe('light')
+    expect(document.documentElement.dataset['uiTheme']).toBe('light')
 
     await act(async () => {
       resolvePersistedTheme('dark')
@@ -2360,6 +2363,7 @@ describe('App', () => {
     })
 
     expect(shell.dataset['uiTheme']).toBe('light')
+    expect(document.documentElement.dataset['uiTheme']).toBe('light')
   })
 
   it('defaults to dark mode when persisted theme is unsupported', async () => {

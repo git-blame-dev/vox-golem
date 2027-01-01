@@ -1,5 +1,5 @@
 import { useSessionView } from './FrontendSession'
-import { readUiTheme } from './ui/theme'
+import { DEFAULT_UI_THEME, readUiTheme } from './ui/theme'
 import type { FrontendSession } from './FrontendSession'
 import type { FrontendSessionRuntimeView } from './FrontendSessionRuntime'
 import type { AssistantCapabilities, AssistantOption, AssistantSettings } from './lib/assistantSettings'
@@ -17,7 +17,6 @@ export function startupWarningRelevant(capability: StartupCapability, platform: 
 
 export const UI_TEXT_SIZE_STEPS: readonly UiTextSize[] = ['small', 'medium', 'large', 'extra_large']
 export const DEFAULT_UI_TEXT_SIZE: UiTextSize = 'medium'
-export const DEFAULT_UI_THEME: UiTheme = 'dark'
 
 export const UI_TEXT_SIZE_LABELS: Record<UiTextSize, string> = {
   small: 'Small',

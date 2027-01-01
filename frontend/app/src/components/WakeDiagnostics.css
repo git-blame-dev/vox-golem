@@ -48,5 +48,5 @@
 }
 
 .wake-diagnostics__error {
-  color: var(--status-error-text);
+  color: var(--danger);
 }

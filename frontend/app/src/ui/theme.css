@@ -51,3 +51,59 @@
   --md-inverse-on-surface: #f5eff7;
   color-scheme: light;
 }
+
+/* Shared roles resolve on the shell so they follow its active palette. */
+.shell {
+  --radius-small: .75rem;
+  --radius-medium: 1rem;
+  --radius-large: 1.75rem;
+  --control-target: 48px;
+  --shell-bg: var(--md-surface);
+  --surface-header: var(--md-surface);
+  --surface-composer: var(--md-surface-container-low);
+  --surface-pill: var(--md-surface-container-high);
+  --surface-pill-hover: var(--md-surface-container-highest);
+  --surface-panel: var(--md-surface-container-low);
+  --surface-panel-strong: var(--md-surface-container-high);
+  --surface-control: var(--md-surface-container-high);
+  --surface-control-hover: var(--md-surface-container-highest);
+  --surface-input: var(--md-surface-container-low);
+  --text-primary: var(--md-on-surface);
+  --text-muted: var(--md-on-surface-variant);
+  --text-strong: var(--md-on-surface);
+  --border-soft: var(--md-outline-variant);
+  --border-strong: var(--md-outline);
+  --input-boundary: var(--md-outline);
+  --accent-primary: var(--md-primary);
+  --accent-primary-text: var(--md-on-primary);
+  --accent-sparkle: var(--md-primary);
+  --danger: var(--md-error);
+  --danger-bg: var(--md-error-container);
+  --on-danger: var(--md-on-error-container);
+  --warning-bg: var(--md-tertiary-container);
+  --on-warning: var(--md-on-tertiary-container);
+  --info-bg: var(--md-secondary-container);
+  --on-info: var(--md-on-secondary-container);
+  --message-user-bg: var(--md-surface-container-high);
+  --message-text: var(--md-on-surface);
+  --focus-ring: var(--md-primary);
+  --link: var(--md-primary);
+  --selection-bg: var(--md-primary-container);
+  --selection-text: var(--md-on-primary-container);
+  --disabled-opacity: .48;
+  --overlay-bg: rgb(0 0 0 / .48);
+  --overlay-subtle: rgb(0 0 0 / 0.34);
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / .24);
+  --shadow-dialog: 0 24px 60px rgb(0 0 0 / 0.28);
+  --shadow-voice: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-floating: 0 10px 26px rgb(0 0 0 / 0.28);
+  --shadow-chip: 0 3px 10px rgb(0 0 0 / 0.25);
+  --shadow-control: 0 2px 6px rgb(0 0 0 / .16);
+  --shadow-composer: 0 3px 12px rgb(0 0 0 / .14);
+  --success-bg: #12683d;
+  --success-border: #42c982;
+  --on-success: #ffffff;
+  --success-flash: #158049;
+  --success-glow: #42c98266;
+  --success-glow-end: #42c98200;
+}

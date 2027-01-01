@@ -1,3 +1,4 @@
+import { DEFAULT_UI_THEME } from '../ui/theme'
 import { DEFAULT_ASSISTANT_SETTINGS } from '../lib/assistantSettings'
 import type { UiTextSize, UiTheme } from '../types/chat'
 
@@ -50,7 +51,7 @@ export class SessionPreferencesController {
   readonly assistant = new PreferenceJournal(DEFAULT_ASSISTANT_SETTINGS)
   readonly instantRevision = { current: 0 }
   readonly textSize = new PreferenceJournal<UiTextSize>('medium')
-  readonly theme = new PreferenceJournal<UiTheme>('dark')
+  readonly theme = new PreferenceJournal<UiTheme>(DEFAULT_UI_THEME)
   readonly tts = new PreferenceJournal(false)
   readonly autoStop = new PreferenceJournal(true)
 }

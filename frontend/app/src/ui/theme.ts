@@ -1,5 +1,7 @@
 import type { UiTheme } from '../types/chat'
 
+export const DEFAULT_UI_THEME: UiTheme = 'dark'
+
 export const UI_THEMES: readonly { value: UiTheme; label: string }[] = [
   { value: 'dark', label: 'Dark' },
   { value: 'light', label: 'Light' },

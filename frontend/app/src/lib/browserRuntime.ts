@@ -1,4 +1,4 @@
-import { readUiTheme } from '../ui/theme'
+import { DEFAULT_UI_THEME, readUiTheme } from '../ui/theme'
 import { utf8ByteLength } from './wire'
 import { parseSpeechSelectionString } from './assistantSettings'
 import { INSTANT_CHOICES, AGENT_CHOICES, DEFAULT_MODEL_CHOICES, browserModelOptions } from './modelCatalog'
@@ -508,7 +508,7 @@ function createState(): BrowserPreviewState {
       speech_language: '', speech_tts_provider: '', speech_tts_voice: '',
       response_profile: 'fast',
       tts_enabled: false,
-      ui_theme: 'dark',
+      ui_theme: DEFAULT_UI_THEME,
       ui_text_size: 'medium',
     },
   }

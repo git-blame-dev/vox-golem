@@ -26,7 +26,7 @@ const initialTimingEnv = import.meta.env['VITE_VOXGOLEM_TIMING'] ?? ''
 
 function installAppStyles() {
   const style = document.createElement('style')
-  style.textContent = readFileSync('src/App.css', 'utf8')
+  style.textContent = readFileSync('src/ui/theme.css', 'utf8') + readFileSync('src/App.css', 'utf8')
   document.head.append(style)
   return style
 }
@@ -493,7 +493,7 @@ describe('Android App lifecycle', () => {
       const jump = getComputedStyle(container.querySelector('button')!)
       expect(jump.left).toBe('50%')
       expect(jump.translate).toBe('-50% 0')
-      if (platform === 'android') expect(jump.minHeight).toBe('48px')
+      if (platform === 'android') expect(jump.minHeight).toBe('var(--control-target)')
     } finally { style.remove() }
   })
 
@@ -506,6 +506,7 @@ describe('Android App lifecycle', () => {
     container = document.createElement('div'); document.body.append(container); root = createRoot(container)
     await act(async () => { root?.render(<App />) })
     const rules = appStyleRules()
+    expect(rules.find(rule => rule.selectorText === '.shell')!.style.getPropertyValue('--control-target')).toBe('48px')
     const styleFor = (suffix: string, element: Element): CSSStyleDeclaration => {
       const rule = rules.find((rule) => rule.selectorText === `.shell[data-platform='android'] ${suffix}`)!
       expect(element.matches(rule.selectorText)).toBe(true)
@@ -516,8 +517,8 @@ describe('Android App lifecycle', () => {
     const row = input.closest('.composer__prompt-row')!
     const utilityRow = send.closest('.composer__utility-row')!
     expect(row.querySelector('textarea')).toBe(input)
-    expect(styleFor('.composer__utility-actions > .composer__button', send).width).toBe('48px')
-    expect(styleFor('.composer__utility-actions > .composer__button', send).height).toBe('48px')
+    expect(styleFor('.composer__utility-actions > .composer__button', send).width).toBe('var(--control-target)')
+    expect(styleFor('.composer__utility-actions > .composer__button', send).height).toBe('var(--control-target)')
     expect(container.querySelector('.composer__utility-row [aria-label="Instant model"]')).not.toBeNull()
     expect(container.querySelector('.composer__utility-row [aria-label="Ask"]')).not.toBeNull()
     expect(container.querySelector('.composer__utility-actions [aria-label="New Chat"]')).not.toBeNull()

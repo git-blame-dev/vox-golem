@@ -1,3 +1,4 @@
+import { DEFAULT_UI_THEME } from './ui/theme'
 import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { DEFAULT_ASSISTANT_SETTINGS, instantOptions } from './lib/assistantSettings'
@@ -232,7 +233,7 @@ export class SessionAuthority {
         snapshotHydrationState: snapshotAvailable ? 'pending' : 'unavailable',
         snapshotControlsFresh: !snapshotAvailable, snapshotControlsInvalidated: false,
         snapshotModelOptions: null,
-        desktopRuntimeReady: false, uiTextSize: 'medium', uiTheme: 'dark', ttsEnabled: false, autoStopOnSilence: true,
+        desktopRuntimeReady: false, uiTextSize: 'medium', uiTheme: DEFAULT_UI_THEME, ttsEnabled: false, autoStopOnSilence: true,
         audioInputDeviceId, audioInputDevices: [],
       },
       conversationInteraction: {

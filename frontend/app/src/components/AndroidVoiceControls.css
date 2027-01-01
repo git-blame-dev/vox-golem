@@ -12,10 +12,10 @@
 }
 
 .shell .android-voice-controls--composer .shell__icon-control {
-  width: 48px;
-  height: 48px;
-  min-width: 48px;
-  min-height: 48px;
+  width: var(--control-target);
+  height: var(--control-target);
+  min-width: var(--control-target);
+  min-height: var(--control-target);
   border-radius: 999px;
   background: transparent;
 }
@@ -59,10 +59,11 @@
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
   border-radius: 20px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-voice);
 }
 
 .speech-prompt-dialog::backdrop {
+  /* Older WebViews do not inherit custom properties on ::backdrop. */
   background: var(--overlay-bg, rgba(0, 0, 0, 0.6));
 }
 
