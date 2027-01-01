@@ -36,9 +36,11 @@ externally managed service, or configure a trusted executable and literal argume
 array to start it on demand. No shell expansion is performed. The service and its
 models are installed separately; model/reference paths belong to its local config.
 Vox releases only its own session when exiting and never terminates another client's
-service. Service startup and inference can delay the first reply. Current Qwen
-produces complete utterances; framed PCM transport does not imply incremental model
-audio. Fixed spoken cues prepare outside microphone admission, with embedded cues
+service. Service startup and inference can delay the first reply. Check the service
+capability `incremental_audio` to distinguish Qwen streaming from complete generation.
+Vox accepts both modes. The streaming worker can send PCM before generation ends.
+Stop cancels delivery, and inference may continue until worker retirement.
+Fixed spoken cues prepare outside microphone admission, with embedded cues
 available immediately. The service handshake supplies the actual audio sample rate;
 Vox retains bounded audio duration, buffer size and output gain.
 
