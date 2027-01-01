@@ -8,6 +8,10 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::time::Instant;
 
+// Whole model steps under the existing three-second WAV limit.
+pub(crate) const CLIP_SAMPLES: usize = 37 * CHUNK;
+const PEAK_STEPS: usize = 6;
+
 const DETECTOR_SAMPLE_RATE_HZ: u64 = 16_000;
 const DETECTOR_INPUT_SAMPLE_RATE_HZ: u32 = 16_000;
 pub struct WakeWordRuntime {
@@ -18,6 +22,8 @@ pub struct WakeWordRuntime {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WakeWordDetection {
     pub detected_at_ms: u64,
+    // Samples in the capture frame after the exact model decision boundary.
+    pub trailing_samples: usize,
     pub confidence: f32,
 }
 
@@ -62,6 +68,10 @@ impl WakeWordRuntime {
         frame: &[f32],
     ) -> Result<Option<WakeWordDetection>, String> {
         self.inner.process_sleeping_frame(frame)
+    }
+
+    pub fn observe_peak(&mut self, frame: &[f32]) -> Option<f32> {
+        self.inner.observe_peak(frame)
     }
 
     pub fn reset(&mut self) {
@@ -140,6 +150,7 @@ struct BufferedWakeWordRuntime<D> {
     detector: D,
     pending_samples: Vec<f32>,
     processed_samples: u64,
+    peak: Option<(f32, usize)>,
     diagnostics: WakeDiagnostics,
 }
 
@@ -149,6 +160,7 @@ impl<D: WakeWordDetector> BufferedWakeWordRuntime<D> {
             detector,
             pending_samples: Vec::new(),
             processed_samples: 0,
+            peak: None,
             diagnostics: WakeDiagnostics::new("unknown", 0.0, 16_000, 0, 0),
         }
     }
@@ -168,6 +180,9 @@ impl<D: WakeWordDetector> BufferedWakeWordRuntime<D> {
         &mut self,
         frame: &[f32],
     ) -> Result<Option<WakeWordDetection>, String> {
+        if self.peak.is_some() {
+            self.reset();
+        }
         self.pending_samples.extend_from_slice(frame);
 
         let samples_per_frame = self.detector.samples_per_frame();
@@ -204,11 +219,12 @@ impl<D: WakeWordDetector> BufferedWakeWordRuntime<D> {
             consumed_samples = frame_end;
 
             if let Some(confidence) = detection_score {
-                self.pending_samples.clear();
-                self.diagnostics
-                    .record_reset(self.diagnostics.now_ms(), "detection");
-                self.detector.reset();
+                // Admit immediately, retaining the recurrent state and the unused
+                // part of this capture frame solely for the bounded peak measurement.
+                self.pending_samples.drain(..frame_end);
+                self.peak = Some((confidence, PEAK_STEPS));
                 return Ok(Some(WakeWordDetection {
+                    trailing_samples: self.pending_samples.len(),
                     detected_at_ms: samples_to_ms(self.processed_samples),
                     confidence,
                 }));
@@ -222,10 +238,45 @@ impl<D: WakeWordDetector> BufferedWakeWordRuntime<D> {
         Ok(None)
     }
 
+    // No admission, VAD, or audio persistence here. A failed measurement
+    // discards only the peak, never the already accepted voice turn.
+    fn observe_peak(&mut self, frame: &[f32]) -> Option<f32> {
+        let (mut peak, mut remaining) = self.peak?;
+        let step = self.detector.samples_per_frame();
+        let needed = (remaining * step).saturating_sub(self.pending_samples.len());
+        self.pending_samples
+            .extend_from_slice(&frame[..frame.len().min(needed)]);
+        let mut used = 0;
+        while self.pending_samples.len() - used >= step {
+            let result = self
+                .detector
+                .process_samples(&self.pending_samples[used..used + step]);
+            let Some(score) = result.ok().and_then(|_| self.detector.latest_score()) else {
+                self.finish("peak_error");
+                return None;
+            };
+            peak = peak.max(score);
+            used += step;
+            remaining -= 1;
+            if remaining == 0 {
+                self.finish("detection");
+                return Some(peak);
+            }
+        }
+        self.pending_samples.drain(..used);
+        self.peak = Some((peak, remaining));
+        None
+    }
+
     fn reset(&mut self) {
+        self.finish("manual");
+    }
+
+    fn finish(&mut self, reason: &'static str) {
+        self.peak = None;
         self.pending_samples.clear();
         self.diagnostics
-            .record_reset(self.diagnostics.now_ms(), "manual");
+            .record_reset(self.diagnostics.now_ms(), reason);
         self.detector.reset();
     }
 }
@@ -449,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn process_sleeping_frame_reports_detection_time_and_resets_state() {
+    fn detection_keeps_only_the_unconsumed_tail_until_reset() {
         let detector = FakeWakeWordDetector {
             samples_per_frame: 480,
             detect_on_call: Some(2),
@@ -463,10 +514,12 @@ mod tests {
             runtime.process_sleeping_frame(&vec![0.0; 1_600]),
             Ok(Some(WakeWordDetection {
                 detected_at_ms: 60,
+                trailing_samples: 640,
                 confidence: 0.91,
             }))
         );
-        assert!(runtime.pending_samples.is_empty());
+        assert_eq!(runtime.pending_samples.len(), 640);
+        runtime.reset();
         assert_eq!(runtime.processed_samples, 960);
         assert_eq!(runtime.detector.call_count, 0);
         assert_eq!(runtime.detector.reset_count, 1);
@@ -515,9 +568,60 @@ mod tests {
             vec![vec![0.2; 4], vec![0.2, 0.3, 0.3, 0.3]]
         );
         assert!(runtime.process_sleeping_frame(&[0.4; 5]).unwrap().is_some());
+        runtime.reset();
         assert!(runtime.detector.scorer.seen_chunks.is_empty());
         assert_eq!(runtime.warmup_remaining_samples(), 4);
     }
+    #[test]
+    fn peak_tracks_six_steps_once_and_never_retriggers() {
+        let scorer = FakeScorer {
+            scores: vec![0.51, 0.6, 0.9, 0.2, 0.5, 0.55, 0.88, 0.99],
+            seen_chunks: vec![],
+        };
+        let mut runtime = BufferedWakeWordRuntime::new(LiveKitDetector::new(scorer, 4, 0.5));
+        let wake = runtime.process_sleeping_frame(&[0.1; 5]).unwrap().unwrap();
+        assert_eq!((wake.confidence, wake.trailing_samples), (0.51, 1));
+        assert_eq!(runtime.observe_peak(&[0.2; 3]), None);
+        assert_eq!(
+            runtime.detector.scorer.seen_chunks[1],
+            vec![0.1, 0.2, 0.2, 0.2]
+        );
+        assert_eq!(runtime.observe_peak(&[0.3; 19]), None);
+        assert_eq!(runtime.observe_peak(&[0.4; 5]), Some(0.9));
+        assert_eq!(runtime.observe_peak(&[0.4; 8]), None);
+        assert!(runtime.pending_samples.is_empty());
+        assert_eq!(
+            runtime
+                .process_sleeping_frame(&[0.5; 4])
+                .unwrap()
+                .unwrap()
+                .confidence,
+            0.99
+        );
+        runtime.reset();
+        assert_eq!(runtime.observe_peak(&[0.1; 24]), None);
+    }
+
+    #[test]
+    fn invalid_peak_does_not_poison_next_wake() {
+        let scorer = FakeScorer {
+            scores: vec![0.55, f32::NAN, 0.65],
+            seen_chunks: vec![],
+        };
+        let mut runtime = BufferedWakeWordRuntime::new(LiveKitDetector::new(scorer, 4, 0.5));
+        assert!(runtime.process_sleeping_frame(&[0.; 4]).unwrap().is_some());
+        assert_eq!(runtime.observe_peak(&[0.; 4]), None);
+        assert!(runtime.peak.is_none());
+        assert_eq!(
+            runtime
+                .process_sleeping_frame(&[0.; 4])
+                .unwrap()
+                .unwrap()
+                .confidence,
+            0.65
+        );
+    }
+
     #[test]
     fn livekit_detector_rejects_invalid_scores_and_resets_state() {
         let scorer = FakeScorer {
@@ -621,11 +725,20 @@ mod tests {
             runtime.process_sleeping_frame(&[0.1; 1500]).unwrap();
             runtime.reset();
             let start = runtime.inner.processed_samples;
-            let hit = samples
-                .chunks(size)
+            let mut frames = samples.chunks(size);
+            let hit = frames
+                .by_ref()
                 .find_map(|f| runtime.process_sleeping_frame(f).unwrap())
                 .expect("expected synthetic wake");
-            hits.push((runtime.inner.processed_samples - start, hit.confidence));
+            let peak = frames
+                .find_map(|f| runtime.observe_peak(f))
+                .expect("fixture needs 480ms after wake");
+            assert!(peak >= hit.confidence);
+            hits.push((
+                runtime.inner.processed_samples - start,
+                hit.confidence,
+                peak,
+            ));
         }
         assert!(hits.windows(2).all(|w| w[0] == w[1]));
     }
@@ -633,7 +746,7 @@ mod tests {
     #[test]
     fn diagnostics_records_only_real_inferences_and_keeps_trigger_score_before_reset() {
         let scorer = FakeScorer {
-            scores: vec![0.9, 0.2],
+            scores: vec![0.9, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7],
             seen_chunks: Vec::new(),
         };
         let mut detector = LiveKitDetector::new(scorer, 6, 0.5);
@@ -648,9 +761,11 @@ mod tests {
             runtime.process_sleeping_frame(&[0.0; 3]),
             Ok(Some(WakeWordDetection {
                 detected_at_ms: 0,
+                trailing_samples: 0,
                 confidence: 0.9,
             }))
         );
+        assert_eq!(runtime.observe_peak(&[0.0; 6 * PEAK_STEPS]), Some(0.9));
         let snapshot = runtime.diagnostics.snapshot(
             runtime.warmup_remaining_samples(),
             runtime.diagnostics.now_ms(),

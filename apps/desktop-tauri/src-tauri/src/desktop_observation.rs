@@ -42,6 +42,7 @@ pub(crate) struct VoiceProjection {
     pub(crate) auto_stop_on_silence: bool,
     pub(crate) auto_start_available: bool,
     pub(crate) wake_confidence: Option<f32>,
+    pub(crate) wake_peak: Option<f32>,
     pub(crate) partial_transcript: Option<PartialTranscriptionEventPayload>,
     pub(crate) error: Option<String>,
 }
@@ -55,6 +56,7 @@ impl Default for VoiceProjection {
             auto_stop_on_silence: true,
             auto_start_available: true,
             wake_confidence: None,
+            wake_peak: None,
             partial_transcript: None,
             error: None,
         }
@@ -535,6 +537,14 @@ impl DesktopObservation {
             .wake_confidence
             .is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
         {
+            return Err(ObservationError::InvalidProjection);
+        }
+        if voice.wake_peak.is_some_and(|peak| {
+            voice.runtime_phase != RuntimePhasePayload::Listening
+                || !voice
+                    .wake_confidence
+                    .is_some_and(|trigger| (trigger..=1.0).contains(&peak))
+        }) {
             return Err(ObservationError::InvalidProjection);
         }
         if let Some(partial) = &voice.partial_transcript {
@@ -1553,6 +1563,17 @@ mod tests {
     #[test]
     fn voice_wire_values_are_validated_before_publication() {
         let mut owner = DesktopObservation::new();
+        for peak in [0.49, f32::NAN, 1.1] {
+            assert_eq!(
+                owner.voice(VoiceProjection {
+                    runtime_phase: RuntimePhasePayload::Listening,
+                    wake_confidence: Some(0.5),
+                    wake_peak: Some(peak),
+                    ..VoiceProjection::default()
+                }),
+                Err(ObservationError::InvalidProjection)
+            );
+        }
         for confidence in [f32::NAN, f32::INFINITY, -0.1, 1.1] {
             assert_eq!(
                 owner.voice(VoiceProjection {

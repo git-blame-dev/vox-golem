@@ -23142,6 +23142,7 @@ mod tests {
                 42_000,
                 Some(WakeWordDetection {
                     detected_at_ms: 60,
+                    trailing_samples: 0,
                     confidence: 0.73,
                 }),
             ),
