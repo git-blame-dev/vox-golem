@@ -360,6 +360,54 @@ synthetic typed/speech checks, matching identity, private storage, retained app
 identity, graceful app exit and owned Job retirement. This report cannot authorize
 live measurement or establish Windows acoustic acceptance.
 
+### Windows synthetic voice to Neural
+
+This offline diagnostic reuses the Windows typed speech setup above and adds
+software input through native wake detection, VAD, final Parakeet recognition and
+ordinary voice admission. The loopback model accepts the shared arithmetic
+transcript only. No microphone, credentials, live requests or live qualification.
+
+Start with a fresh schema-2 typed speech bundle. Keep the same four roles and
+place trusted local assets under its root at `models/hey_livekit.onnx`,
+`models/silero-vad.onnx` and `models/parakeet-v2/` with
+`encoder-model.int8.onnx`, `decoder_joint-model.int8.onnx`, `nemo128.onnx` and
+`vocab.txt`. From the Linux checkout in WSL run
+
+```sh
+python3 -B tools/app-bench/stage_voice.py "$BUNDLE/manifest.json"
+```
+
+The helper uses eSpeak NG en-us at 175 and FFmpeg for the existing wake prefix
+(two seconds of leading silence and a 350 ms gap). Windows PowerShell with
+System.Speech renders the shared question using Microsoft Zira Desktop at rate
++2. A comma replaces the question mark for prosody so the internal pause stays
+short. The transcript check is unchanged. The helper trims trailing samples
+below 32 in absolute PCM16 amplitude, writes mono 16 kHz float32
+`fixtures/arithmetic.pcm` and a separate schema-4 `voice.json` with fixture
+boundaries and asset hashes. Use a fresh bundle for any change. Record the
+fixture digest because speech engine versions can change the audio.
+
+In native Windows PowerShell set `$VOICE_MANIFEST` to that new file and run
+
+```powershell
+& $PRIVATE_PYTHON tools/app-bench/runner.py `
+  --binary $BENCHMARK_EXE --tools $PRIVATE_DRIVERS --config $SYNTHETIC_CONFIG `
+  --windows-manifest $VOICE_MANIFEST --desktop-platform windows `
+  --entry voice-speech --flow-timeout 30 --output $FRESH_RUN
+```
+
+Inspect schema-6 `workflow_completed`, row checks and cleanup. As for the
+typed diagnostic, exit 1 and `passed=false` are intentional even on completion.
+The runner removes its private model and PCM copies after Job retirement.
+`voice_breakdown` uses native monotonic markers from final sample admission
+through endpoint, ASR, dispatch, first text and render activation.
+`native_audio.last_vad_to_endpoint_ms` measures the separate 750 ms silence
+policy. Fixture end can differ from last detected speech. Missing or ambiguous
+intervals cannot establish completion. The offline stream includes an observer
+gate reported separately as `fixture_gate_ms`. Do not subtract across clocks or
+combine this run with live typed timing as a measured live voice turn. Neither
+render activation nor speech retirement verifies audible sound.
+
 ### Qualified Windows live Neural arithmetic
 
 `--windows-profile live-qualified-v1` is a separate contract. The preceding

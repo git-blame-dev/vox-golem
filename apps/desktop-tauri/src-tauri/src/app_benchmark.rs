@@ -297,6 +297,7 @@ static ENTRY: OnceLock<&'static str> = OnceLock::new();
 fn parse_entry(entry: Option<&str>, automatic: bool) -> Result<&'static str, String> {
     match (entry.unwrap_or("voice"), automatic) {
         ("voice", _) => Ok("voice"),
+        ("voice-speech-windows", false) => Ok("voice-speech-windows"),
         ("typed-speech-windows", false) => Ok("typed-speech-windows"),
         ("typed-speech-qualified-windows", false) => Ok("typed-speech-qualified-windows"),
         ("typed-qualified-windows", false) => Ok("typed-qualified-windows"),
@@ -358,9 +359,9 @@ fn write_startup_validation(root: &Path, error: Option<&str>) -> std::io::Result
     let category = match error {
         None => "ready",
         Some("Typed speech configuration unavailable") => "configuration_unavailable",
-        Some(
-            "Typed speech requires an existing Neural service without capture or launch effects",
-        ) => "speech_effects_rejected",
+        Some("Neural benchmark profile assets or service settings invalid") => {
+            "speech_effects_rejected"
+        }
         Some("Windows storage escapes private run") => "storage_escaped",
         Some("Windows private storage missing" | "Windows private storage unavailable") => {
             "storage_unavailable"
@@ -404,15 +405,20 @@ fn validate_environment_inner() -> Result<(), String> {
     {
         return Err("Explicit native Windows qualification profile required".into());
     }
-    if cfg!(target_os = "windows") && entry != "typed-speech-windows" && !qualified_windows {
-        return Err(
-            "Windows benchmark supports only the offline Neural typed-speech diagnostic".into(),
-        );
-    }
-    if entry == "typed-speech-windows"
-        && std::env::var("VOXGOLEM_BENCH_MODE").as_deref() != Ok("offline")
+    let voice_speech = entry == "voice-speech-windows";
+    let diagnostic = voice_speech || entry == "typed-speech-windows";
+    if voice_speech
+        && (!cfg!(target_os = "windows")
+            || std::env::var_os("VOXGOLEM_BENCH_WINDOWS_PROFILE").is_some()
+            || std::env::var_os("VOXGOLEM_BENCH_PERMITS").is_some())
     {
-        return Err("Typed-speech benchmark has no live allowance".into());
+        return Err("Synthetic voice requires a separate offline Windows run".into());
+    }
+    if cfg!(target_os = "windows") && !diagnostic && !qualified_windows {
+        return Err("Windows benchmark requires an explicit Neural profile".into());
+    }
+    if diagnostic && std::env::var("VOXGOLEM_BENCH_MODE").as_deref() != Ok("offline") {
+        return Err("Diagnostic benchmark has no live allowance".into());
     }
     if !matches!(
         std::env::var("VOXGOLEM_BENCH_MODE").as_deref(),
@@ -421,20 +427,33 @@ fn validate_environment_inner() -> Result<(), String> {
         return Err("Benchmark mode must be explicit".into());
     }
     let root = root()?;
-    if entry == "typed-speech-windows" || qualified_windows {
+    if diagnostic || qualified_windows {
         validate_windows_storage(&root)?;
     }
-    if entry == "typed-speech-windows" || entry == "typed-speech-qualified-windows" {
+    if diagnostic || entry == "typed-speech-qualified-windows" {
         let config = voxgolem_core::config::load_runtime_config(None)
             .map_err(|_| "Typed speech configuration unavailable")?;
+        let assets = [
+            &config.wake_word_model_path,
+            &config.parakeet_model_dir,
+            &config.silero_vad_model,
+        ];
+        let invalid_assets = if voice_speech {
+            config.silence_timeout_ms != 750
+                || assets.iter().any(|path| {
+                    path.canonicalize().map_or(true, |resolved| {
+                        !resolved.starts_with(root.join("config/models"))
+                    })
+                })
+        } else {
+            assets.iter().any(|path| path.exists())
+        };
         if !config.local_tts.enabled
             || !config.local_tts.start_command.is_empty()
             || config.local_tts.voice.is_empty()
-            || config.wake_word_model_path.exists()
-            || config.parakeet_model_dir.exists()
-            || config.silero_vad_model.exists()
+            || invalid_assets
         {
-            return Err("Typed speech requires an existing Neural service without capture or launch effects".into());
+            return Err("Neural benchmark profile assets or service settings invalid".into());
         }
     }
     let source = std::env::var_os("VOXGOLEM_BENCH_AUTH_SOURCE_CONFIG").map(PathBuf::from);
@@ -906,6 +925,7 @@ fn snapshot(app_state: &AppState) -> Result<serde_json::Value, String> {
 
 fn fixture_allowed(entry: Option<&str>, fixture: &str) -> bool {
     match entry {
+        Some("voice-speech-windows") => fixture == "arithmetic",
         Some("voice") => matches!(fixture, "quick" | "short_research" | "long_research"),
         _ => false,
     }
@@ -1051,6 +1071,14 @@ shutil.copytree(run/'config',root/'VoxGolem')
             Some("typed-speech-windows"),
             "arithmetic"
         ));
+        assert!(super::fixture_allowed(
+            Some("voice-speech-windows"),
+            "arithmetic"
+        ));
+        assert!(!super::fixture_allowed(
+            Some("voice-speech-windows"),
+            "quick"
+        ));
         assert!(!super::fixture_allowed(Some("voice"), "arithmetic"));
         assert!(!super::fixture_allowed(Some("typed"), "arithmetic"));
         assert!(super::fixture_allowed(Some("voice"), "quick"));
@@ -1174,6 +1202,12 @@ shutil.copytree(run/'config',root/'VoxGolem')
                 Some("typed-speech-windows"),
             ),
             (Some("typed-speech-windows"), true, None),
+            (
+                Some("voice-speech-windows"),
+                false,
+                Some("voice-speech-windows"),
+            ),
+            (Some("voice-speech-windows"), true, None),
             (
                 Some("typed-qualified-windows"),
                 false,

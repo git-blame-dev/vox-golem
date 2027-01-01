@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -78,17 +79,17 @@ def validate_options(args, host=None):
     if qualification.selected(args):
         validate_qualified_options(args, is_win32)
         return
-    if not is_win32 or getattr(args, 'live', False) or getattr(args, 'entry', None) != 'typed-speech':
-        raise ValueError('Windows supports only native offline Neural typed-speech diagnostics')
+    if not is_win32 or getattr(args, 'live', False) or getattr(args, 'entry', None) not in ('typed-speech', 'voice-speech'):
+        raise ValueError('Windows supports only native offline Neural diagnostics')
     if (
             getattr(args, 'cases', ['arithmetic']) != ['arithmetic'] or
             getattr(args, 'wake_phrase', None) is not None or
             any(getattr(args, key, False) for key in ('extended', 'shared_suite', 'wake_diagnostics',
                 'event_loop_diagnostic', 'driver_free_diagnostic', 'hold_native_observer')) or
             getattr(args, 'poll_interval', 0.1) != 0.1):
-        raise ValueError('Typed speech requires one offline arithmetic case without voice assets or probes')
+        raise ValueError('Neural diagnostics require one offline staged arithmetic case without probes')
     if getattr(args, 'windows_manifest', None) is None:
-        raise ValueError('Windows requires a verified schema-2 typed-speech manifest')
+        raise ValueError('Windows requires a verified Neural manifest')
     if any(getattr(args, name, None) is not None for name in
            ('ledger', 'offline_evidence', 'typed_evidence', 'auth_source_config')):
         raise ValueError('Windows diagnostics cannot use live ledgers or qualification evidence')
@@ -468,16 +469,56 @@ def unique_object(pairs):
     return result
 
 
+VOICE_PCM = 'fixtures/arithmetic.pcm'
+VOICE_ASSETS = ('models/hey_livekit.onnx', 'models/silero-vad.onnx',
+                'models/parakeet-v2/encoder-model.int8.onnx',
+                'models/parakeet-v2/decoder_joint-model.int8.onnx',
+                'models/parakeet-v2/nemo128.onnx', 'models/parakeet-v2/vocab.txt')
+
+
+def stage_voice_input(root, run, manifest, owned):
+    # Only copy fixed data roles into the private run. Never load a model
+    # directory containing arbitrary siblings from the staging area.
+    files = manifest['files']
+    meta = manifest.get('fixture_metadata')
+    if (not isinstance(meta, dict) or set(meta) != {'byte_count', 'sample_count', 'duration_seconds',
+            'wake_end_sample', 'question_start_sample', 'question_end_sample', 'sha256'} or
+            any(type(meta[k]) is not int for k in ('byte_count', 'sample_count', 'wake_end_sample',
+                                                    'question_start_sample', 'question_end_sample')) or
+            not 0 < meta['wake_end_sample'] < meta['question_start_sample'] <
+                meta['question_end_sample'] == meta['sample_count'] <= 960000 or
+            meta['byte_count'] != meta['sample_count'] * 4 or
+            meta['duration_seconds'] != meta['sample_count'] / 16000 or
+            meta['sha256'] != files.get(VOICE_PCM)):
+        raise ValueError('Invalid synthetic arithmetic fixture boundaries')
+    for name in (*VOICE_ASSETS, VOICE_PCM):
+        source = bundle_path(root, name)
+        if name not in files or not 0 < source.stat().st_size <= 1024**3:
+            raise ValueError('Missing or oversized voice asset')
+        if name == VOICE_PCM and source.stat().st_size != meta['byte_count']:
+            raise ValueError('Synthetic audio size mismatch')
+        target = (run if name == VOICE_PCM else run/'config')/name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        reject_reparse(target.parent)
+        with source.open('rb') as src, target.open('xb') as dst:
+            owned.append(target)
+            shutil.copyfileobj(src, dst, 1024*1024)
+        if file_hash(target) != files[name]:
+            raise ValueError('Private voice asset hash mismatch')
+    return {'arithmetic': meta}
+
+
 def load_manifest(path, profile, entry='typed-speech', qualified=False):
-    if entry != 'typed-speech' and not (qualified and entry == 'typed'):
+    voice = entry == 'voice-speech' and not qualified
+    if not voice and entry != 'typed-speech' and not (qualified and entry == 'typed'):
         raise ValueError('Desktop synthetic-voice arithmetic profile retired')
     reject_reparse(path)
     if not path.is_file() or path.stat().st_size > 256*1024:
         raise ValueError('Bounded Windows staging manifest required')
     value = json.loads(path.read_text(encoding='utf-8'),
                        object_pairs_hook=unique_object)
-    if (not isinstance(value, dict) or type(value.get('schema')) is not int or value.get('schema') != (3 if qualified else 2) or
-            value.get('entry') != ('typed-speech-qualified-windows' if qualified else 'typed-speech-windows') or value.get('contract_sha256') != profile.contract_sha256 or
+    if (not isinstance(value, dict) or type(value.get('schema')) is not int or value.get('schema') != (3 if qualified else 4 if voice else 2) or
+            value.get('entry') != ('typed-speech-qualified-windows' if qualified else entry+'-windows') or value.get('contract_sha256') != profile.contract_sha256 or
             value.get('application_id') != 'dev.gitblame.voxgolem.benchmark' or
             not re.fullmatch('[0-9a-f]{64}', value.get('native_source_sha256', '')) or
             not isinstance(value.get('files'), dict) or not 1 <= len(value['files']) <= 4096):
@@ -623,11 +664,18 @@ Write-Output 'clear'
         raise ValueError('Preexisting benchmark work prevents startup')
 
 
+def diagnostic_profile(args):
+    return ('voice-speech-windows-diagnostic-v1' if getattr(args, 'entry', None) == 'voice-speech'
+            else 'typed-speech-windows-diagnostic-v1')
+
+
 class WindowsEffects:
     """Effects injected into runner.execute; case loop and acceptance stay shared."""
     def __init__(self, args):
         validate_options(args)
         self.owner = None
+        self.voice_copies = []
+        self.job_started = False
         self.args = args
         self.roles = {}
         self.manifest = {}
@@ -636,12 +684,12 @@ class WindowsEffects:
         self.private_storage_verified = self.app_observed = False
         self.stage = 'windows_manifest'
         self.profile_identity = {
-            'profile': 'typed-speech-windows-diagnostic-v1',
+            'profile': diagnostic_profile(self.args),
             'contract_sha256': ''
         }
 
     def prepare(self, profile, api):
-        self.profile_identity = dict(profile='typed-speech-windows-diagnostic-v1',
+        self.profile_identity = dict(profile=diagnostic_profile(self.args),
                                      contract_sha256=profile.contract_sha256,
                                      implementation_sha256=profile.implementation_sha256)
         args = self.args
@@ -669,7 +717,7 @@ class WindowsEffects:
             private_directory(run/folder)
         self.stage = 'windows_neural_descriptor'
         speech = probe_neural_service(neural_configuration(roles['config']))
-        identity = dict(profile='typed-speech-windows-diagnostic-v1',
+        identity = dict(profile=diagnostic_profile(self.args),
             contract_sha256=profile.contract_sha256, implementation_sha256=profile.implementation_sha256,
             speech_identity=speech, external_shared_service_lifecycle='unverified')
         self.profile_identity = identity
@@ -680,7 +728,11 @@ class WindowsEffects:
                 qualification.speech_evidence(args.offline_evidence, self.binding, api, roles['binary'])
             elif args.entry == 'typed-speech':
                 qualification.typed_evidence(args.typed_evidence, self.binding, api, roles['binary'])
-        return {}, speech, self.profile_identity
+        fixtures = {}
+        if getattr(args, 'entry', None) == 'voice-speech':
+            self.stage = 'windows_voice_inputs'
+            fixtures = stage_voice_input(args.windows_manifest.resolve().parent, run, value, self.voice_copies)
+        return fixtures, speech, self.profile_identity
 
     def environment(self, endpoint, api):
         self.stage = 'windows_private_environment'
@@ -718,7 +770,7 @@ class WindowsEffects:
         env.update(APPDATA=str(run/'appdata'), LOCALAPPDATA=str(run/'localappdata'),
             USERPROFILE=str(run/'home'), TEMP=str(run/'temp'), TMP=str(run/'temp'),
             WEBVIEW2_USER_DATA_FOLDER=str(run/'webview'),
-            VOXGOLEM_BENCH_ENTRY='typed-speech-windows',
+            VOXGOLEM_BENCH_ENTRY=getattr(args, 'entry', 'typed-speech')+'-windows',
             VOXGOLEM_BENCH_OUTPUT_ROUTE='wasapi-render-diagnostic')
         if qualified:
             env.update(VOXGOLEM_BENCH_WINDOWS_PROFILE='live-qualified-v1',
@@ -742,6 +794,7 @@ class WindowsEffects:
     def start(self, env, port, native_port):
         self.stage = 'windows_owned_job'
         self.owner = WindowsJob()
+        self.job_started = True
         try:
             refuse_preexisting([self.roles[key] for key in ('binary', 'tauri_driver', 'native_driver')])
             command = [str(self.roles['tauri_driver']), '--port', str(port), '--native-port', str(native_port),
@@ -764,11 +817,28 @@ class WindowsEffects:
     def application_options(self):
         return application_capability(self.roles['binary'], self.args.output/'webview')
 
+    def retire_voice_inputs(self):
+        if not self.voice_copies:
+            return True
+        if self.job_started and not (self.last_cleanup or {}).get('owned_job_retired'):
+            return False
+        while self.voice_copies:
+            target = self.voice_copies[-1]
+            try:
+                reject_reparse(target)
+                target.unlink(missing_ok=True)
+            except (OSError, ValueError):
+                return False
+            self.voice_copies.pop()
+        return True
+
     def shutdown(self, driver, process):
         if self.owner is None:
             return {'owned_job_retired': False, 'app_exit_before_group_termination_observed': False}
         owner, self.owner = self.owner, None
         self.last_cleanup = owner.shutdown(driver)
+        if self.voice_copies:
+            self.last_cleanup['voice_inputs_removed'] = self.retire_voice_inputs()
         return self.last_cleanup
 
     def annotate_qualified(self, summary, api):
@@ -819,6 +889,8 @@ class WindowsEffects:
             'native_source_sha256': manifest.get('native_source_sha256') if isinstance(manifest, dict) else None,
             'private_storage_acl_verified': getattr(self, 'private_storage_verified', False),
         }
+        if getattr(args, 'entry', None) == 'voice-speech':
+            envelope.update(schema=6, entry='voice-speech-windows')
         if args and qualification.selected(args):
             envelope.update(schema=5, entry='typed-speech-qualified-windows', diagnostic_only=False,
                 windows_profile=qualification.PROFILE, windows_binding=getattr(self, 'binding', None),
@@ -828,6 +900,9 @@ class WindowsEffects:
         return envelope
 
     def failure_report(self, api, phase, error):
+        if getattr(self.args, 'entry', None) == 'voice-speech':
+            removed = self.retire_voice_inputs()
+            self.last_cleanup = dict(self.last_cleanup or {}, voice_inputs_removed=removed)
         if self.run_owned and not (self.args.output/'report.json').exists():
             roles = getattr(self, 'roles', None)
             binary = roles.get('binary') if isinstance(roles, dict) else None
@@ -838,7 +913,7 @@ class WindowsEffects:
                 'workflow_completed': False, 'rows': [],
                 'binary_sha256': file_hash(binary) if binary else None,
                 'harness_sha256': api.harness_identity() if hasattr(api, 'harness_identity') else (file_hash(Path(api.__file__).resolve()) if getattr(api, '__file__', None) else file_hash(Path(__file__).resolve())),
-                'profile_identity': profile_identity if profile_identity is not None else {'profile': 'typed-speech-windows-diagnostic-v1', 'contract_sha256': getattr(api, 'voice_contract', None).contract_sha256() if getattr(api, 'voice_contract', None) is not None else ''},
+                'profile_identity': profile_identity if profile_identity is not None else {'profile': diagnostic_profile(self.args), 'contract_sha256': getattr(api, 'voice_contract', None).contract_sha256() if getattr(api, 'voice_contract', None) is not None else ''},
                 'cleanup': self.last_cleanup if isinstance(getattr(self, 'last_cleanup', None), dict) else {'owned_job_retired': False, 'app_exit_before_group_termination_observed': False},
                 'failure_category': type(error).__name__,
                 'session_creation_cause': session_creation_cause(error),
@@ -858,6 +933,7 @@ class WindowsEffects:
             app_job_and_creation_identity_verified=self.app_observed,
             driver_sha256={key: file_hash(self.roles[key]) for key in ('tauri_driver', 'native_driver')})
         summary['workflow_completed'] = (len(summary['rows']) == 1 and summary['rows'][0].get('passed') is True and
+            (getattr(self.args, 'entry', None) != 'voice-speech' or summary['cleanup'].get('voice_inputs_removed') is True) and
             self.private_storage_verified and self.app_observed and
             summary['cleanup'].get('owned_job_retired') is True and
             summary['cleanup'].get('app_exit_before_group_termination_observed') is True)

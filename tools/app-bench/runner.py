@@ -282,11 +282,13 @@ def live_auth_source_config(run, source_config):
 def isolated_environment(run, source_config, endpoint, live=False, reservation=None, entry='voice',
                          output_route='windows-diagnostic', base_environment=None, auth_source_config=None,
                          windows_qualified=False):
+    if entry == 'voice-speech' and (live or reservation is not None or windows_qualified or auth_source_config):
+        raise ValueError('Voice diagnostic is offline only')
     if entry == 'typed-speech' and (live or reservation is not None) and not windows_qualified:
         raise ValueError('Typed speech is offline with no live reservation')
     if windows_qualified and live and (entry != 'typed-speech' or reservation is None or auth_source_config is None):
         raise ValueError('Qualified live speech requires a handoff and separate canonical auth reference')
-    if entry not in ('voice', 'typed', 'typed-control', 'typed-speech'):
+    if entry not in ('voice', 'typed', 'typed-control', 'typed-speech', 'voice-speech'):
         raise ValueError('Desktop synthetic-voice arithmetic profile retired; use Neural typed-speech Windows diagnostics')
     env = (os.environ if base_environment is None else base_environment).copy()
     if not live and 'VOXGOLEM_BENCH_AUTH_SOURCE_CONFIG' in env:
@@ -312,7 +314,7 @@ def isolated_environment(run, source_config, endpoint, live=False, reservation=N
         env[name] = str(path)
     config_path = run / 'config' / 'config.toml'
     config = []
-    for key in ([] if entry in ('typed', 'typed-speech') else ['wake_word_model_path', 'parakeet_model_dir', 'silero_vad_model']):
+    for key in ([] if entry in ('typed', 'typed-speech', 'voice-speech') else ['wake_word_model_path', 'parakeet_model_dir', 'silero_vad_model']):
         path = Path(original[key])
         if not path.is_absolute():
             path = source_config.parent / path
@@ -324,7 +326,11 @@ def isolated_environment(run, source_config, endpoint, live=False, reservation=N
         config.append(f'{key} = {original.get(key, default)}')
     # Custom is selected in assistant settings, not the legacy backend enum.
     # No OpenCode table means no unrelated server is started.
-    typed_speech = entry == 'typed-speech'
+    if entry == 'voice-speech':
+        config += ['wake_word_model_path = "models/hey_livekit.onnx"',
+                   'silero_vad_model = "models/silero-vad.onnx"',
+                   'parakeet_model_dir = "models/parakeet-v2"']
+    typed_speech = entry in ('typed-speech', 'voice-speech')
     config += [f'web_enabled = {str(not typed_speech).lower()}', 'response_backend = "opencode"', '[custom_openai]']
     if live:
         env['VOXGOLEM_BENCH_AUTH_SOURCE_CONFIG'] = str(auth_source_config)
@@ -336,7 +342,7 @@ def isolated_environment(run, source_config, endpoint, live=False, reservation=N
                                             'expires': 4102444800000}})
         config += [f'endpoint = {json.dumps(endpoint)}']
     # Legacy profiles omit reply speech; typed speech uses the existing Neural service.
-    if entry == 'typed-speech':
+    if typed_speech:
         from windows_effects import neural_configuration
         neural = neural_configuration(source_config)
         config += ['[tts]', 'enabled = true'] + [f'{key} = {json.dumps(value)}' for key, value in neural.items()]
@@ -617,6 +623,12 @@ def stage_breakdown(events, *, voice=False):
         return (bv-av)/1000 if (ai <= bi and type(av) is int and type(bv) is int and 0 <= av <= bv) else None
     if voice:
         return {
+            'final_asr_to_dispatch_ms': speech_between('final_asr_completed', 'generation_dispatched'),
+            'fixture_end_to_endpoint_ms': speech_between('source_samples_completed', 'voice_endpoint'),
+            'fixture_end_to_final_asr_ms': speech_between('source_samples_completed', 'final_asr_completed'),
+            'fixture_end_to_output_activation_ms': speech_between('source_samples_completed', 'reply_output_activated'),
+            'dispatch_to_first_text_ms': speech_between('generation_dispatched', 'first_model_text'),
+            'first_text_to_output_activation_ms': speech_between('first_model_text', 'reply_output_activated'),
             'endpoint_to_asr_worker_ms': speech_between('voice_endpoint', 'final_asr_started'),
             'asr_lock_wait_ms': speech_between('final_asr_started', 'final_asr_lock_acquired'),
             'final_asr_ms': speech_between('final_asr_lock_acquired', 'final_asr_completed'),
@@ -684,28 +696,35 @@ def typed_eligibility(checks):
     return core, core and checks.get('inflight_stream_presented') is True
 
 
-def exercise_typed(driver, case, services=None, timeout=180, duplicate_click=False, profile=None):
+def exercise_typed(driver, case, services=None, timeout=180, duplicate_click=False, profile=None, voice_input=False):
     before = invoke(driver, 'get_app_snapshot')
-    invoke(driver, 'benchmark_begin_flow')
+    if not voice_input:
+        invoke(driver, 'benchmark_begin_flow')
     if services:
         if not services.wait_quiescent(): raise RuntimeError('Previous synthetic generation did not retire')
         services.expected_case = case
         services.expect_history(before['transcript'])
     baseline = driver.execute_script('return Array.from(document.querySelectorAll("[data-turn-role=user][data-request-id]")).map(e=>e.dataset.requestId)')
     driver.execute_script(INSTALL_TYPED_OBSERVER, baseline)
-    fill_composer(driver, (profile.cases if profile else CASES)[case])
-    host_started = time.perf_counter()
-    button = driver.find_element('css selector', '.composer button[type=submit]')
-    if duplicate_click:
-        # Two browser form admissions, not direct native requests or a Stop click.
-        driver.execute_script('const form=document.querySelector(".composer");form.requestSubmit();form.requestSubmit()')
+    if voice_input:
+        host_started = time.perf_counter()
+        invoke(driver, 'benchmark_queue', {'fixture': case})
     else:
-        button.click()
+        fill_composer(driver, (profile.cases if profile else CASES)[case])
+        host_started = time.perf_counter()
+        button = driver.find_element('css selector', '.composer button[type=submit]')
+        if duplicate_click:
+            # Two browser form admissions, not direct native requests or a Stop click.
+            driver.execute_script('const form=document.querySelector(".composer");form.requestSubmit();form.requestSubmit()')
+        else:
+            button.click()
     deadline = time.monotonic()+timeout
     final = None
     while time.monotonic() < deadline:
         observation = driver.execute_script('return window.__voxBenchObserve.read()')
         if services and observation['inflight_text']: services.release_stream()
+        if voice_input and services.snapshot()['failures']:
+            break
         if profile:
             invoke(driver, 'benchmark_snapshot', observer=True)
         state = driver.execute_script(OBSERVE, baseline)
@@ -716,7 +735,7 @@ def exercise_typed(driver, case, services=None, timeout=180, duplicate_click=Fal
             break
         time.sleep(0.05)
     host_completed = time.perf_counter()
-    if profile:
+    if profile and (not voice_input or final is not None):
         # Canonical text completion and physical local retirement are distinct.
         native = invoke(driver, 'benchmark_snapshot', observer=True)
         while time.monotonic() < deadline and not arithmetic_speech_passed(native.get('reply_speech')):
@@ -730,7 +749,7 @@ def exercise_typed(driver, case, services=None, timeout=180, duplicate_click=Fal
         services.release_stream()
         if not services.wait_quiescent(): raise RuntimeError('Synthetic generation did not retire')
     after = invoke(driver, 'get_app_snapshot')
-    native = native if profile else invoke(driver, 'benchmark_snapshot')
+    native = native if profile and (not voice_input or final is not None) else invoke(driver, 'benchmark_snapshot')
     added_once = len(after['transcript']) == len(before['transcript'])+1 and observation['users'] == 1
     turn = after['transcript'][-1] if added_once else {}
     text = turn.get('answer', {}).get('content', {}).get('text', '')
@@ -742,6 +761,18 @@ return {text:row?.querySelector('.answer-stage__answer,.message__content')?.text
     checks['completed_text_outcome'] = final is not None
     if profile:
         checks['local_speech_completed_and_retired'] = arithmetic_speech_passed(native.get('reply_speech'))
+    voice_metrics = {}
+    if voice_input:
+        timings = stage_breakdown(native['events'], voice=True) if native['dropped'] == 0 else {}
+        audio = native.get('native_audio', {})
+        gap = audio.get('last_vad_to_endpoint_ms')
+        checks.update(native_capture=native_audio_owned(native),
+                      wake_detected=sum(e['stage'] == 'wake_detected' for e in native['events']) == 1,
+                      full_silence=type(gap) is int and gap >= 750,
+                      voice_intervals=bool(timings) and all(v is not None for v in timings.values()))
+        voice_metrics = dict(voice_breakdown=timings, native_audio=audio,
+                             fixture_gate_ms=service.get('stream_gate_wait_ms'),
+                             handler_call_metadata=native.get('handler_call_metadata'))
     if case == 'quick': checks['quick_answer_correct'] = quick_answer_correct(text)
     # The user deferred source-list projection repair, not canonical integrity.
     core, qualification = typed_eligibility(checks)
@@ -749,7 +780,7 @@ return {text:row?.querySelector('.answer-stage__answer,.message__content')?.text
         start = observation['submit_ms']
         value = observation.get(end)
         return value-start if start is not None and value is not None and value >= start else None
-    return {'case': case, 'coverage': 'typed-workflow', 'workflow_completed': core,
+    return {**voice_metrics, 'case': case, 'coverage': 'voice-speech' if voice_input else 'typed-workflow', 'workflow_completed': core,
             'qualification_eligible': qualification, 'all_checks_passed': all(checks.values()),
             'checks': checks, 'defects': [name for name, passed in checks.items() if not passed],
             'ui_submit_to_first_text_dom_ms': elapsed('first_text_ms'),
@@ -759,7 +790,7 @@ return {text:row?.querySelector('.answer-stage__answer,.message__content')?.text
             'speech_identity': native.get('speech_identity') if profile else None,
             'reply_speech': native.get('reply_speech') if profile else None,
             'ui_submit_to_terminal_dom_ms': elapsed('terminal_ms'),
-            'host_click_to_completed_observation_ms': (host_completed-host_started)*1000,
+            'host_click_to_completed_observation_ms': None if voice_input else (host_completed-host_started)*1000,
             'native_breakdown': stage_breakdown(native['events']),
             'native_events': native['events'], 'generation_counts': native['generation'],
             'readable_pages': native['readable_pages'], 'integrity': integrity,
@@ -1201,12 +1232,12 @@ def observe_native_completion_held(driver, before, baseline, services, deadline)
 
 def execute(args, platform=None):
     global PHASE, APP_PID
-    if args.entry == 'typed-speech':
+    if args.entry in ('typed-speech', 'voice-speech'):
         if platform is None:
             raise ValueError('Typed speech requires Windows effects')
         import windows_effects
         windows_effects.validate_options(args)
-    if args.entry not in ('voice', 'typed', 'typed-control', 'typed-speech'):
+    if args.entry not in ('voice', 'typed', 'typed-control', 'typed-speech', 'voice-speech'):
         raise ValueError('Desktop synthetic-voice arithmetic profile retired')
     validate_benchmark_binary(args.binary)
     if getattr(args, 'shared_suite', False):
@@ -1229,7 +1260,8 @@ def execute(args, platform=None):
 
     run = args.output.resolve()
     typed_speech = args.entry == 'typed-speech'
-    profile = arithmetic_profile() if args.entry == 'typed-speech' else None
+    voice_speech = args.entry == 'voice-speech'
+    profile = arithmetic_profile() if typed_speech or voice_speech else None
     effects_api = SimpleNamespace(**globals()) if platform else None
     if platform:
         fixtures, speech_identity, identity = platform.prepare(profile, effects_api)
@@ -1241,7 +1273,7 @@ def execute(args, platform=None):
         source_config = live_auth_source_config(run, args.config) if args.live else args.config.resolve()
         speech_identity = speech_configuration_identity(source_config)
         identity = None
-    services = FakeServices(profile=profile, gated_stream=typed_speech) if not args.live else None
+    services = FakeServices(profile=profile, gated_stream=bool(profile)) if not args.live else None
     if services:
         services.__enter__()
     driver = None
@@ -1298,9 +1330,10 @@ def execute(args, platform=None):
         if args.event_loop_diagnostic:
             driver.execute_script('''const metrics={ticks:0,max_tick_gap_ms:0};window.__benchLoopDiagnostic=metrics;let previous=performance.now();setInterval(()=>{const now=performance.now();metrics.max_tick_gap_ms=Math.max(metrics.max_tick_gap_ms,now-previous);metrics.ticks++;previous=now;},50);''')
         for case in args.cases:
-            if typed_speech:
-                PHASE = 'typed_speech_flow'
-                result = exercise_typed(driver, case, services, args.flow_timeout, profile=profile)
+            if profile:
+                PHASE = 'voice_speech_flow' if voice_speech else 'typed_speech_flow'
+                result = exercise_typed(driver, case, services, args.flow_timeout, profile=profile,
+                                        **({'voice_input': True} if voice_speech else {}))
                 result['checks']['speech_identity_matches_descriptor'] = speech_identity_matches(result.get('speech_identity'), speech_identity)
                 result['passed'] = result['workflow_completed'] and result['checks']['speech_identity_matches_descriptor']
                 result['workflow_completed'] = result['passed']
@@ -1445,7 +1478,7 @@ def main():
     parser.add_argument('--wake-phrase', help='Required for voice, unused by typed-workflow')
     parser.add_argument('--voice', default='en-gb', choices=['en-gb', 'en-us', 'en-us+f3', 'en-gb+f2'])
     parser.add_argument('--cases', nargs='+', choices=list(CASES)+['arithmetic'])
-    parser.add_argument('--entry', choices=['voice', 'typed', 'typed-control', 'typed-speech'], default='voice', help='Typed speech is a Neural Windows offline diagnostic')
+    parser.add_argument('--entry', choices=['voice', 'typed', 'typed-control', 'typed-speech', 'voice-speech'], default='voice', help='Typed speech is a Neural Windows offline diagnostic')
     parser.add_argument('--desktop-platform', choices=['linux', 'windows'], default='linux')
     parser.add_argument('--windows-profile', choices=['diagnostic', 'live-qualified-v1'], default='diagnostic')
     parser.add_argument('--typed-evidence', type=Path)
@@ -1466,7 +1499,7 @@ def main():
     parser.add_argument('--inside-session', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     qualified_windows = args.desktop_platform == 'windows' and args.windows_profile == 'live-qualified-v1'
-    typed_speech = args.entry == 'typed-speech'
+    typed_speech = args.entry in ('typed-speech', 'voice-speech')
     if typed_speech and args.desktop_platform != 'windows':
         parser.error('Typed speech requires native Windows offline diagnostics')
     if args.cases is None:
@@ -1481,7 +1514,7 @@ def main():
             args.driver_free_diagnostic or args.wake_diagnostics or args.event_loop_diagnostic or
             args.extended or args.poll_interval != 0.1):
         parser.error('Native observer hold requires exactly one offline quick voice case without other probes')
-    if args.entry not in ('typed', 'typed-speech') and not args.wake_phrase:
+    if args.entry != 'typed' and not typed_speech and not args.wake_phrase:
         parser.error('Voice and legacy controls require an explicit synthetic wake phrase')
     if args.extended and (args.entry != 'typed' or args.live):
         parser.error('Extended safety/context tests are offline typed-workflow only')
@@ -1512,6 +1545,10 @@ def main():
                 raise ValueError('Windows cannot use Unix namespace continuations or live suites')
             effects = windows_effects.WindowsEffects(args)
             return execute(args, platform=effects)
+        except KeyboardInterrupt:
+            if effects and args.entry == 'voice-speech':
+                effects.retire_voice_inputs()
+            raise
         except Exception as error:
             report_persistence_failed = False
             if effects:

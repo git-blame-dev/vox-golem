@@ -702,6 +702,13 @@ exact-execution cancellation, cancelled requests absent from committed history,
 foreign successors and unchanged-empty-session rejection. This is still not a
 real WebView or device test; no JavaScript dependency is installed for these checks.
 
+### Windows synthetic voice diagnostic
+
+For offline wake through Neural playback use the
+[Windows app runner](../app-bench/README.md#windows-synthetic-voice-to-neural).
+This separate diagnostic uses the shared arithmetic contract. It does not
+enable desktop voice in the shared controller or qualify live runs.
+
 ### Windows typed speech diagnostic
 
 The explicit `--workload typed-speech` desktop lane forwards to the existing
