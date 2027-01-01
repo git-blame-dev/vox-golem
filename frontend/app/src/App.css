@@ -187,6 +187,12 @@
   min-height: 44px;
 }
 
+.shell[data-platform='desktop'] .conversation__jump {
+  right: auto;
+  left: 50%;
+  translate: -50% 0;
+}
+
 .conversation__jump:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
