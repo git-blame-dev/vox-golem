@@ -16669,7 +16669,7 @@ mod tests {
             silero_vad_model: root.join("vad.onnx"),
             initial_silence_timeout_ms: DEFAULT_INITIAL_SILENCE_TIMEOUT_MS,
             silence_timeout_ms: DEFAULT_SILENCE_TIMEOUT_MS,
-            wake_word_detection_threshold: 0.68,
+            wake_word_detection_threshold: 0.5,
             local_tts: voxgolem_core::config::LocalTtsConfig {
                 endpoint: String::from("http://127.0.0.1:8765"),
                 voice: String::new(),
@@ -23061,9 +23061,9 @@ mod tests {
     #[test]
     fn wake_word_runtime_reports_missing_model_file() {
         let temp_dir = tempfile::tempdir().expect("temp dir should be created");
-        let wake_word_model_path = temp_dir.path().join("missing-hey-livekit.onnx");
+        let wake_word_model_path = temp_dir.path().join("missing-hey-jarvis.onnx");
 
-        let error = WakeWordRuntime::new(&wake_word_model_path, 0.68)
+        let error = WakeWordRuntime::new(&wake_word_model_path, 0.5)
             .err()
             .expect("missing model file should fail");
 

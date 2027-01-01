@@ -11,7 +11,7 @@ const APP_DIR: &str = "voxgolem";
 const DEFAULT_SILERO_VAD_MODEL: &str = "models/silero-vad.onnx";
 const DEFAULT_INITIAL_SILENCE_TIMEOUT_MS: u64 = 2_500;
 const DEFAULT_SILENCE_TIMEOUT_MS: u64 = 750;
-const DEFAULT_WAKE_WORD_DETECTION_THRESHOLD: f32 = 0.68;
+const DEFAULT_WAKE_WORD_DETECTION_THRESHOLD: f32 = 0.5;
 const DEFAULT_TTS_MAX_DURATION_S: u64 = 300;
 const DEFAULT_TTS_OUTPUT_GAIN_DB: f32 = 3.0;
 const DEFAULT_TELEMETRY_MAX_BYTES: usize = 10 * 1024 * 1024;
@@ -675,7 +675,7 @@ pub fn load_runtime_config(path_override: Option<&Path>) -> Result<RuntimeConfig
         &config_dir,
         raw_config
             .wake_word_model_path
-            .unwrap_or_else(|| PathBuf::from("models/hey_livekit.onnx")),
+            .unwrap_or_else(|| PathBuf::from("models/hey_jarvis.onnx")),
     );
     let parakeet_model_dir = resolve_config_path(
         &config_dir,
@@ -1100,7 +1100,7 @@ fn default_runtime_config(config_dir: &Path, config_reason: Option<String>) -> R
         web_enabled: default_web_enabled(),
         wake_word_model_path: resolve_config_path(
             config_dir,
-            PathBuf::from("models/hey_livekit.onnx"),
+            PathBuf::from("models/hey_jarvis.onnx"),
         ),
         parakeet_model_dir: resolve_config_path(config_dir, PathBuf::from("models/parakeet-v2")),
         silero_vad_model: resolve_config_path(config_dir, PathBuf::from(DEFAULT_SILERO_VAD_MODEL)),
@@ -1667,7 +1667,7 @@ mod tests {
 
         assert_eq!(config.initial_silence_timeout_ms, 2_500);
         assert_eq!(config.silence_timeout_ms, 750);
-        assert_eq!(config.wake_word_detection_threshold, 0.68);
+        assert_eq!(config.wake_word_detection_threshold, 0.5);
         assert!(config.telemetry.enabled);
         assert!(config.web_enabled);
         assert_eq!(
@@ -1962,7 +1962,7 @@ mod tests {
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
-        let missing_wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let missing_wake_word_model_path = model_dir.join("hey_jarvis.onnx");
 
         fs::create_dir_all(&model_dir).expect("model directory fixture should be created");
         create_file(&silero_vad_model);
@@ -1995,7 +1995,7 @@ mod tests {
     fn defaults_missing_silero_vad_model_to_models_directory() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let default_silero_vad_model = model_dir.join("silero-vad.onnx");
         let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
@@ -2029,7 +2029,7 @@ mod tests {
     fn defaults_runtime_file_logging_to_disabled() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
@@ -2059,7 +2059,7 @@ mod tests {
     fn loads_runtime_file_logging_when_enabled() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
@@ -2092,7 +2092,7 @@ mod tests {
     fn reports_parse_failure_for_zero_silence_timeout() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
@@ -2127,7 +2127,7 @@ mod tests {
     fn loads_custom_voice_timeouts() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
@@ -2196,7 +2196,7 @@ mod tests {
     fn reports_parse_failure_for_silence_timeout_above_js_safe_integer() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
@@ -2231,7 +2231,7 @@ mod tests {
     fn reports_unavailable_configured_silero_vad_model_file() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let missing_silero_vad_model = model_dir.join("missing-silero-vad.onnx");
         let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
@@ -2267,7 +2267,7 @@ mod tests {
     fn reports_missing_backend_table_for_selected_backend() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let config_path = temp.path().join("config.toml");
 
@@ -2323,7 +2323,7 @@ mod tests {
     fn reports_missing_opencode_table_for_selected_backend() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let config_path = temp.path().join("config.toml");
 
@@ -2356,7 +2356,7 @@ mod tests {
     fn loads_valid_opencode_backend_config() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let opencode_path = temp.path().join("opencode.exe");
         let config_path = temp.path().join("config.toml");
@@ -2597,7 +2597,7 @@ sample_rate_hz = 0
     fn loads_valid_llama_cpp_backend_config() {
         let temp = TempDir::new();
         let model_dir = temp.path().join("models");
-        let wake_word_model_path = model_dir.join("hey_livekit.onnx");
+        let wake_word_model_path = model_dir.join("hey_jarvis.onnx");
         let silero_vad_model = model_dir.join("silero-vad.onnx");
         let llama_dir = temp.path().join("llama");
         let server_path = llama_dir.join("llama-server.exe");

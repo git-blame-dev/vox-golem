@@ -19,14 +19,14 @@ use std::io::{BufWriter, Cursor, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
-use tempfile::NamedTempFile;
+
 use wake_word::WakeWordRuntime;
 
 const SAMPLE_RATE_HZ: u32 = 16_000;
-const WINDOW_SAMPLES: usize = 32_000;
-const HOP_SAMPLES: usize = 1_280;
+const WINDOW_SAMPLES: usize = livekit_wakeword::CHUNK;
+const HOP_SAMPLES: usize = WINDOW_SAMPLES;
 const RUNTIME_FRAME_SAMPLES: usize = 480;
-const THRESHOLD: f32 = 0.68;
+const THRESHOLD: f32 = 0.5;
 
 #[derive(Debug, Deserialize)]
 struct Manifest {
@@ -60,11 +60,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let manifest: Manifest = serde_json::from_slice(&manifest_bytes)?;
     let cases = load_cases(&manifest_path, manifest)?;
     let model_bytes = fs::read(&model_path)?;
-    let mut model_snapshot = NamedTempFile::new()?;
-    model_snapshot.write_all(&model_bytes)?;
-    model_snapshot.flush()?;
-    let model_sha256 = sha256_bytes(&fs::read(model_snapshot.path())?)?;
-
+    let model_sha256 = sha256_bytes(&model_bytes)?;
     let output = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -79,34 +75,31 @@ fn run() -> Result<(), Box<dyn Error>> {
             "hop_samples": HOP_SAMPLES,
             "window_samples": WINDOW_SAMPLES,
             "baseline_threshold": THRESHOLD,
-            "feature_profile": "normalized_f32",
+            "feature_profile": "livekit_v2_streaming",
             "model_sha256": model_sha256
         }),
     )?;
 
-    let mut model = WakeWordModel::new(&[model_snapshot.path()], SAMPLE_RATE_HZ)?;
+    let mut model = WakeWordModel::new(&model_bytes)?;
     for (case, samples) in &cases {
+        model.reset();
         let started = Instant::now();
         let mut scores = Vec::new();
         let mut score_values = Vec::new();
         for sample_end in (WINDOW_SAMPLES..=samples.len()).step_by(HOP_SAMPLES) {
             let window = &samples[sample_end - WINDOW_SAMPLES..sample_end];
-            let predictions = model.predict(window)?;
-            let score = predictions
-                .values()
-                .next()
-                .copied()
-                .ok_or_else(|| io_error("wake-word model returned no classifier score"))?;
-            if !score.is_finite() || !(0.0..=1.0).contains(&score) {
-                return Err(io_error("wake-word model returned an invalid score").into());
-            }
+            let frame = window
+                .iter()
+                .map(|s| *s as f32 / 32768.)
+                .collect::<Vec<_>>();
+            let score = model.predict(&frame)?;
             scores.push(json!({"sample_end": sample_end, "score": score}));
             score_values.push((sample_end, score));
         }
         let baseline_detection_sample = first_hit_sample(&score_values);
 
         let mut runtime =
-            WakeWordRuntime::new(model_snapshot.path(), THRESHOLD).map_err(io_error)?;
+            WakeWordRuntime::from_bytes(&model_bytes, &model_path, THRESHOLD).map_err(io_error)?;
         let mut runtime_detection_sample = None;
         for frame in samples.chunks(RUNTIME_FRAME_SAMPLES) {
             let normalized_frame = frame
@@ -483,9 +476,9 @@ mod tests {
     #[test]
     fn first_hit_is_the_first_window_at_or_above_threshold() {
         assert_eq!(
-            first_hit_sample(&[(32_000, 0.679), (33_280, 0.68), (34_560, 0.9)]),
+            first_hit_sample(&[(32_000, 0.499), (33_280, 0.5), (34_560, 0.9)]),
             Some(33_280)
         );
-        assert_eq!(first_hit_sample(&[(32_000, 0.1), (33_280, 0.679)]), None);
+        assert_eq!(first_hit_sample(&[(32_000, 0.1), (33_280, 0.499)]), None);
     }
 }

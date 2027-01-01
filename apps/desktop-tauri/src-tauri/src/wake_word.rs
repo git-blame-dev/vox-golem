@@ -1,32 +1,15 @@
-use crate::livekit_wakeword::WakeWordModel;
+use crate::livekit_wakeword::{WakeWordModel, CHUNK};
 use crate::wake_diagnostics::{
     InferenceDiagnostics, WakeDiagnosticMarker, WakeDiagnosticPhase, WakeDiagnostics,
     WakeDiagnosticsSnapshot,
 };
 use std::hash::{Hash, Hasher};
-use std::io::Write;
+
 use std::path::Path;
 use std::time::Instant;
 
 const DETECTOR_SAMPLE_RATE_HZ: u64 = 16_000;
 const DETECTOR_INPUT_SAMPLE_RATE_HZ: u32 = 16_000;
-const DETECTOR_CHUNK_SAMPLES: usize = 1_280;
-const DETECTOR_WINDOW_SAMPLES: usize = 32_000;
-#[cfg(test)]
-const DETECTION_THRESHOLD: f32 = 0.68;
-const DETECTION_REQUIRED_CONSECUTIVE_HITS: usize = 1;
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct WakeWordScore {
-    pub label: String,
-    pub confidence: f32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct WakeWordScoreSnapshot {
-    pub top_scores: Vec<WakeWordScore>,
-}
-
 pub struct WakeWordRuntime {
     inner: BufferedWakeWordRuntime<LiveKitDetector<Box<dyn WakeWordScorer + Send>>>,
     model_revision: String,
@@ -42,24 +25,29 @@ impl WakeWordRuntime {
     pub fn new(wake_word_model_path: &Path, detection_threshold: f32) -> Result<Self, String> {
         let model_bytes = std::fs::read(wake_word_model_path)
             .map_err(|error| format!("failed to load wake word model: {error}"))?;
-        let model_revision = model_revision(&model_bytes);
-        let mut snapshot = tempfile::NamedTempFile::new()
-            .map_err(|error| format!("failed to snapshot wake word model: {error}"))?;
-        snapshot
-            .write_all(&model_bytes)
-            .and_then(|()| snapshot.flush())
-            .map_err(|error| format!("failed to snapshot wake word model: {error}"))?;
+        Self::from_bytes(&model_bytes, wake_word_model_path, detection_threshold)
+    }
+
+    pub(crate) fn from_bytes(
+        model_bytes: &[u8],
+        path: &Path,
+        detection_threshold: f32,
+    ) -> Result<Self, String> {
+        let model_revision = model_revision(model_bytes);
+        let model = WakeWordModel::new(model_bytes)
+            .map_err(|e| format!("failed to load wake word model: {e}"))?;
         Ok(Self {
             inner: BufferedWakeWordRuntime::new(LiveKitDetector::new(
-                Box::new(LiveKitScorer::new(snapshot.path())?) as Box<dyn WakeWordScorer + Send>,
+                Box::new(model) as Box<dyn WakeWordScorer + Send>,
+                CHUNK,
                 detection_threshold,
             ))
             .with_diagnostics(WakeDiagnostics::new(
-                &wake_word_model_path.to_string_lossy(),
+                &path.to_string_lossy(),
                 detection_threshold,
                 DETECTOR_INPUT_SAMPLE_RATE_HZ,
-                DETECTOR_WINDOW_SAMPLES,
-                DETECTOR_CHUNK_SAMPLES,
+                CHUNK,
+                CHUNK,
             )),
             model_revision,
         })
@@ -113,12 +101,10 @@ impl WakeWordRuntime {
     #[cfg(test)]
     pub(crate) fn new_failing_for_test() -> Self {
         Self {
-            inner: BufferedWakeWordRuntime::new(LiveKitDetector::with_settings(
+            inner: BufferedWakeWordRuntime::new(LiveKitDetector::new(
                 Box::new(AlwaysFailScorer),
                 4,
-                8,
-                DETECTION_THRESHOLD,
-                1,
+                0.5,
             )),
             model_revision: model_revision(b"synthetic failing model"),
         }
@@ -245,77 +231,39 @@ impl<D: WakeWordDetector> BufferedWakeWordRuntime<D> {
 }
 
 trait WakeWordScorer: Send {
-    fn score(&mut self, audio_chunk: &[i16]) -> Result<WakeWordScoreSnapshot, String>;
+    fn score(&mut self, samples: &[f32]) -> Result<f32, String>;
+    fn reset(&mut self);
 }
-
 impl WakeWordScorer for Box<dyn WakeWordScorer + Send> {
-    fn score(&mut self, audio_chunk: &[i16]) -> Result<WakeWordScoreSnapshot, String> {
-        self.as_mut().score(audio_chunk)
+    fn score(&mut self, samples: &[f32]) -> Result<f32, String> {
+        self.as_mut().score(samples)
+    }
+    fn reset(&mut self) {
+        self.as_mut().reset();
     }
 }
-
-struct LiveKitScorer {
-    model: WakeWordModel,
+impl WakeWordScorer for WakeWordModel {
+    fn score(&mut self, samples: &[f32]) -> Result<f32, String> {
+        self.predict(samples)
+            .map_err(|e| format!("wake word prediction failed: {e}"))
+    }
+    fn reset(&mut self) {
+        WakeWordModel::reset(self);
+    }
 }
-
 #[cfg(test)]
 struct AlwaysFailScorer;
-
-impl LiveKitScorer {
-    fn new(wake_word_model_path: &Path) -> Result<Self, String> {
-        let model = WakeWordModel::new(&[wake_word_model_path], DETECTOR_INPUT_SAMPLE_RATE_HZ)
-            .map_err(|error| format!("failed to load wake word model: {error}"))?;
-
-        Ok(Self { model })
-    }
-}
-
-impl WakeWordScorer for LiveKitScorer {
-    fn score(&mut self, audio_chunk: &[i16]) -> Result<WakeWordScoreSnapshot, String> {
-        let predictions = self
-            .model
-            .predict(audio_chunk)
-            .map_err(|error| format!("wake word prediction failed: {error}"))?;
-
-        let mut top_scores = predictions
-            .into_iter()
-            .map(|(label, confidence)| {
-                if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
-                    return Err(String::from(
-                        "wake word classifier returned invalid confidence",
-                    ));
-                }
-                Ok(WakeWordScore { label, confidence })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        top_scores.sort_by(|left, right| {
-            right
-                .confidence
-                .partial_cmp(&left.confidence)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        top_scores.truncate(2);
-
-        Ok(WakeWordScoreSnapshot { top_scores })
-    }
-}
-
 #[cfg(test)]
 impl WakeWordScorer for AlwaysFailScorer {
-    fn score(&mut self, _audio_chunk: &[i16]) -> Result<WakeWordScoreSnapshot, String> {
-        Err(String::from("synthetic wake word scorer failure"))
+    fn score(&mut self, _: &[f32]) -> Result<f32, String> {
+        Err("synthetic wake word scorer failure".into())
     }
+    fn reset(&mut self) {}
 }
-
 struct LiveKitDetector<S> {
     scorer: S,
-    rolling_samples: Vec<i16>,
     samples_per_frame: usize,
-    window_samples: usize,
     detection_threshold: f32,
-    required_consecutive_hits: usize,
-    consecutive_hits: usize,
-    consecutive_floor_score: Option<f32>,
     latest_confidence: Option<f32>,
     diagnostics_enabled: bool,
     last_inference_ms: Option<f64>,
@@ -323,32 +271,11 @@ struct LiveKitDetector<S> {
 }
 
 impl<S: WakeWordScorer> LiveKitDetector<S> {
-    fn new(scorer: S, detection_threshold: f32) -> Self {
-        Self::with_settings(
-            scorer,
-            DETECTOR_CHUNK_SAMPLES,
-            DETECTOR_WINDOW_SAMPLES,
-            detection_threshold,
-            DETECTION_REQUIRED_CONSECUTIVE_HITS,
-        )
-    }
-
-    fn with_settings(
-        scorer: S,
-        samples_per_frame: usize,
-        window_samples: usize,
-        detection_threshold: f32,
-        required_consecutive_hits: usize,
-    ) -> Self {
+    fn new(scorer: S, samples_per_frame: usize, detection_threshold: f32) -> Self {
         Self {
             scorer,
-            rolling_samples: Vec::with_capacity(window_samples),
             samples_per_frame,
-            window_samples,
             detection_threshold,
-            required_consecutive_hits,
-            consecutive_hits: 0,
-            consecutive_floor_score: None,
             latest_confidence: None,
             diagnostics_enabled: false,
             last_inference_ms: None,
@@ -369,35 +296,15 @@ impl<S: WakeWordScorer> WakeWordDetector for LiveKitDetector<S> {
     fn process_samples(&mut self, samples: &[f32]) -> Result<Option<f32>, String> {
         self.last_inference_ms = None;
         self.last_signal_metrics = None;
-        self.rolling_samples
-            .extend(samples.iter().copied().map(normalize_sample_to_i16));
-
-        if self.rolling_samples.len() > self.window_samples {
-            let overflow = self.rolling_samples.len() - self.window_samples;
-            self.rolling_samples.drain(..overflow);
-        }
-
-        if self.rolling_samples.len() < self.window_samples {
-            return Ok(None);
-        }
-
         let signal_metrics = self
             .diagnostics_enabled
             .then(|| super::wake_diagnostics::signal_metrics(samples));
         let diagnostics_started = self.diagnostics_enabled.then(Instant::now);
-        let score_snapshot = self.scorer.score(&self.rolling_samples)?;
+        let score = self.scorer.score(samples)?;
         if let Some(started) = diagnostics_started {
             self.last_inference_ms = Some(started.elapsed().as_secs_f64() * 1_000.0);
             self.last_signal_metrics = signal_metrics;
         }
-        let Some(score) = score_snapshot
-            .top_scores
-            .first()
-            .map(|entry| entry.confidence)
-        else {
-            self.reset();
-            return Err(String::from("wake word classifier returned no confidence"));
-        };
         if !score.is_finite() || !(0.0..=1.0).contains(&score) {
             self.reset();
             return Err(String::from(
@@ -405,28 +312,10 @@ impl<S: WakeWordScorer> WakeWordDetector for LiveKitDetector<S> {
             ));
         }
         self.latest_confidence = Some(score);
-        if score >= self.detection_threshold {
-            self.consecutive_floor_score = Some(
-                self.consecutive_floor_score
-                    .map_or(score, |current_floor| current_floor.min(score)),
-            );
-            self.consecutive_hits = self.consecutive_hits.saturating_add(1);
-            if self.consecutive_hits >= self.required_consecutive_hits {
-                return Ok(Some(self.consecutive_floor_score.unwrap_or(score)));
-            }
-
-            return Ok(None);
-        }
-
-        self.consecutive_hits = 0;
-        self.consecutive_floor_score = None;
-        Ok(None)
+        Ok((score >= self.detection_threshold).then_some(score))
     }
-
     fn reset(&mut self) {
-        self.rolling_samples.clear();
-        self.consecutive_hits = 0;
-        self.consecutive_floor_score = None;
+        self.scorer.reset();
         self.latest_confidence = None;
         self.last_inference_ms = None;
         self.last_signal_metrics = None;
@@ -453,22 +342,15 @@ impl<S: WakeWordScorer> WakeWordDetector for LiveKitDetector<S> {
     }
 
     fn warmup_remaining_samples(&self) -> usize {
-        self.window_samples
-            .saturating_sub(self.rolling_samples.len())
+        if self.latest_confidence.is_none() {
+            self.samples_per_frame
+        } else {
+            0
+        }
     }
 
     fn latest_score(&self) -> Option<f32> {
         self.latest_confidence
-    }
-}
-
-fn normalize_sample_to_i16(sample: f32) -> i16 {
-    if sample >= 1.0 {
-        i16::MAX
-    } else if sample <= -1.0 {
-        i16::MIN
-    } else {
-        (sample * 32_768.0) as i16
     }
 }
 
@@ -478,14 +360,7 @@ fn samples_to_ms(samples: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        normalize_sample_to_i16, samples_to_ms, BufferedWakeWordRuntime, LiveKitDetector,
-        WakeDiagnostics, WakeWordDetection, WakeWordDetector, WakeWordRuntime, WakeWordScore,
-        WakeWordScoreSnapshot, WakeWordScorer, DETECTION_THRESHOLD,
-    };
-    use hound::WavReader;
-    use std::path::{Path, PathBuf};
-
+    use super::*;
     struct FakeWakeWordDetector {
         samples_per_frame: usize,
         detect_on_call: Option<usize>,
@@ -515,7 +390,7 @@ mod tests {
 
     struct FakeScorer {
         scores: Vec<f32>,
-        seen_chunks: Vec<Vec<i16>>,
+        seen_chunks: Vec<Vec<f32>>,
     }
 
     struct OneShotErrorDetector {
@@ -526,14 +401,12 @@ mod tests {
     }
 
     impl WakeWordScorer for FakeScorer {
-        fn score(&mut self, audio_chunk: &[i16]) -> Result<WakeWordScoreSnapshot, String> {
+        fn score(&mut self, audio_chunk: &[f32]) -> Result<f32, String> {
             self.seen_chunks.push(audio_chunk.to_vec());
-            Ok(WakeWordScoreSnapshot {
-                top_scores: vec![WakeWordScore {
-                    label: String::from("fake"),
-                    confidence: self.scores.remove(0),
-                }],
-            })
+            Ok(self.scores.remove(0))
+        }
+        fn reset(&mut self) {
+            self.seen_chunks.clear();
         }
     }
 
@@ -625,80 +498,33 @@ mod tests {
     }
 
     #[test]
-    fn livekit_detector_waits_for_full_window_before_scoring() {
+    fn streaming_frames_never_overlap_and_reset_discards_partial_audio() {
         let scorer = FakeScorer {
-            scores: vec![0.8],
-            seen_chunks: Vec::new(),
+            scores: vec![0.1, 0.2, 0.9],
+            seen_chunks: vec![],
         };
-        let mut detector = LiveKitDetector::with_settings(scorer, 4, 8, 0.5, 1);
-
-        assert_eq!(detector.process_samples(&[0.1, 0.2, 0.3, 0.4]), Ok(None));
-        assert!(detector.scorer.seen_chunks.is_empty());
-
+        let mut runtime = BufferedWakeWordRuntime::new(LiveKitDetector::new(scorer, 4, 0.5));
+        assert_eq!(runtime.process_sleeping_frame(&[0.1; 3]), Ok(None));
+        assert_eq!(runtime.warmup_remaining_samples(), 1);
+        runtime.reset();
+        assert_eq!(runtime.process_sleeping_frame(&[0.2; 5]), Ok(None));
+        assert_eq!(runtime.detector.latest_confidence(), Some(0.1));
+        assert_eq!(runtime.process_sleeping_frame(&[0.3; 3]), Ok(None));
         assert_eq!(
-            detector.process_samples(&[0.5, 0.6, 0.7, 0.8]),
-            Ok(Some(0.8))
+            runtime.detector.scorer.seen_chunks,
+            vec![vec![0.2; 4], vec![0.2, 0.3, 0.3, 0.3]]
         );
-        assert_eq!(detector.scorer.seen_chunks.len(), 1);
-        assert_eq!(detector.scorer.seen_chunks[0].len(), 8);
+        assert!(runtime.process_sleeping_frame(&[0.4; 5]).unwrap().is_some());
+        assert!(runtime.detector.scorer.seen_chunks.is_empty());
+        assert_eq!(runtime.warmup_remaining_samples(), 4);
     }
-
-    #[test]
-    fn livekit_detector_exposes_latest_score_below_threshold() {
-        let scorer = FakeScorer {
-            scores: vec![0.00114],
-            seen_chunks: Vec::new(),
-        };
-        let mut detector = LiveKitDetector::with_settings(scorer, 4, 8, 0.2, 1);
-
-        assert_eq!(detector.process_samples(&[0.1, 0.2, 0.3, 0.4]), Ok(None));
-        assert_eq!(detector.latest_confidence(), None);
-        assert_eq!(detector.process_samples(&[0.5, 0.6, 0.7, 0.8]), Ok(None));
-        assert_eq!(detector.latest_confidence(), Some(0.00114));
-    }
-
-    #[test]
-    fn livekit_detector_keeps_only_most_recent_window() {
-        let scorer = FakeScorer {
-            scores: vec![0.2, 0.2],
-            seen_chunks: Vec::new(),
-        };
-        let mut detector = LiveKitDetector::with_settings(scorer, 4, 8, 0.5, 1);
-
-        assert_eq!(detector.process_samples(&[0.0, 0.1, 0.2, 0.3]), Ok(None));
-        assert_eq!(detector.process_samples(&[0.4, 0.5, 0.6, 0.7]), Ok(None));
-        assert_eq!(detector.process_samples(&[0.8, 0.9, 1.0, -1.0]), Ok(None));
-
-        assert_eq!(detector.scorer.seen_chunks.len(), 2);
-        assert_eq!(
-            detector.scorer.seen_chunks[1],
-            vec![
-                normalize_sample_to_i16(0.4),
-                normalize_sample_to_i16(0.5),
-                normalize_sample_to_i16(0.6),
-                normalize_sample_to_i16(0.7),
-                normalize_sample_to_i16(0.8),
-                normalize_sample_to_i16(0.9),
-                i16::MAX,
-                i16::MIN,
-            ]
-        );
-    }
-
-    #[test]
-    fn normalize_sample_to_i16_clamps_endpoints() {
-        assert_eq!(normalize_sample_to_i16(1.0), i16::MAX);
-        assert_eq!(normalize_sample_to_i16(-1.0), i16::MIN);
-        assert_eq!(normalize_sample_to_i16(0.0), 0);
-    }
-
     #[test]
     fn livekit_detector_rejects_invalid_scores_and_resets_state() {
         let scorer = FakeScorer {
             scores: vec![f32::NAN],
             seen_chunks: Vec::new(),
         };
-        let mut detector = LiveKitDetector::with_settings(scorer, 4, 8, 0.5, 1);
+        let mut detector = LiveKitDetector::new(scorer, 4, 0.5);
 
         assert_eq!(
             detector.process_samples(&[0.0; 8]),
@@ -707,8 +533,8 @@ mod tests {
             ))
         );
         assert_eq!(detector.latest_confidence(), None);
-        assert_eq!(detector.consecutive_hits, 0);
-        assert!(detector.rolling_samples.is_empty());
+
+        assert!(detector.scorer.seen_chunks.is_empty());
     }
 
     #[test]
@@ -717,7 +543,7 @@ mod tests {
             scores: vec![1.1],
             seen_chunks: Vec::new(),
         };
-        let mut detector = LiveKitDetector::with_settings(scorer, 4, 8, 0.5, 1);
+        let mut detector = LiveKitDetector::new(scorer, 4, 0.5);
 
         assert_eq!(
             detector.process_samples(&[0.0; 8]),
@@ -776,88 +602,32 @@ mod tests {
     }
 
     #[test]
-    fn real_runtime_detects_positive_fixture_with_framed_audio() {
-        let mut runtime = WakeWordRuntime::new(
-            &fixtures_dir().join("hey_livekit.onnx"),
-            DETECTION_THRESHOLD,
-        )
-        .expect("official livekit classifier should load");
-        let mut samples = read_wav_f32(&fixtures_dir().join("positive.wav"));
-        samples.extend(vec![0.0; 1_440]);
+    fn invalid_model_fails_before_capture() {
+        assert!(WakeWordRuntime::from_bytes(b"invalid", Path::new("invalid.onnx"), 0.5).is_err());
+    }
 
-        let mut detected = None;
-        for chunk in samples.chunks(480) {
-            detected = runtime
-                .process_sleeping_frame(chunk)
-                .expect("positive fixture should score successfully");
-            if detected.is_some() {
-                break;
-            }
+    #[test]
+    #[ignore = "requires external WAKE_WORD_MODEL and synthetic WAKE_WORD_WAV"]
+    fn real_v2_reset_replays_identical_scores() {
+        let path = std::env::var("WAKE_WORD_MODEL").unwrap();
+        let mut runtime = WakeWordRuntime::new(Path::new(&path), 0.5).unwrap();
+        let samples = hound::WavReader::open(std::env::var("WAKE_WORD_WAV").unwrap())
+            .unwrap()
+            .samples::<i16>()
+            .map(|s| s.unwrap() as f32 / 32768.)
+            .collect::<Vec<_>>();
+        let mut hits = vec![];
+        for size in [480, 127, 1280, 1711] {
+            runtime.process_sleeping_frame(&[0.1; 1500]).unwrap();
+            runtime.reset();
+            let start = runtime.inner.processed_samples;
+            let hit = samples
+                .chunks(size)
+                .find_map(|f| runtime.process_sleeping_frame(f).unwrap())
+                .expect("expected synthetic wake");
+            hits.push((runtime.inner.processed_samples - start, hit.confidence));
         }
-
-        assert!(detected.is_some());
-        assert!(
-            detected.map(|result| result.confidence).unwrap_or_default() >= DETECTION_THRESHOLD
-        );
-    }
-
-    #[test]
-    fn real_runtime_ignores_negative_fixture_with_framed_audio() {
-        let mut runtime = WakeWordRuntime::new(
-            &fixtures_dir().join("hey_livekit.onnx"),
-            DETECTION_THRESHOLD,
-        )
-        .expect("official livekit classifier should load");
-        let mut samples = read_wav_f32(&fixtures_dir().join("negative.wav"));
-        samples.extend(vec![0.0; 1_440]);
-
-        let mut detected = None;
-        for chunk in samples.chunks(480) {
-            detected = runtime
-                .process_sleeping_frame(chunk)
-                .expect("negative fixture should score successfully");
-            if detected.is_some() {
-                break;
-            }
-        }
-
-        assert_eq!(detected, None);
-    }
-
-    #[test]
-    fn behavior_detector_requires_three_consecutive_hits() {
-        let scorer = FakeScorer {
-            scores: vec![0.7, 0.4, 0.72, 0.75, 0.8],
-            seen_chunks: Vec::new(),
-        };
-        let mut detector = LiveKitDetector::with_settings(scorer, 4, 8, 0.62, 3);
-
-        assert_eq!(detector.process_samples(&[0.1, 0.2, 0.3, 0.4]), Ok(None));
-        assert_eq!(detector.process_samples(&[0.5, 0.6, 0.7, 0.8]), Ok(None));
-        assert_eq!(detector.process_samples(&[0.1, 0.2, 0.3, 0.4]), Ok(None));
-        assert_eq!(detector.process_samples(&[0.5, 0.6, 0.7, 0.8]), Ok(None));
-        assert_eq!(detector.process_samples(&[0.1, 0.2, 0.3, 0.4]), Ok(None));
-        assert_eq!(
-            detector.process_samples(&[0.5, 0.6, 0.7, 0.8]),
-            Ok(Some(0.72))
-        );
-    }
-
-    #[test]
-    fn behavior_detector_reports_floor_score_across_triggering_streak() {
-        let scorer = FakeScorer {
-            scores: vec![0.95, 0.7, 0.99],
-            seen_chunks: Vec::new(),
-        };
-        let mut detector = LiveKitDetector::with_settings(scorer, 4, 8, 0.62, 3);
-
-        assert_eq!(detector.process_samples(&[0.1, 0.2, 0.3, 0.4]), Ok(None));
-        assert_eq!(detector.process_samples(&[0.5, 0.6, 0.7, 0.8]), Ok(None));
-        assert_eq!(detector.process_samples(&[0.1, 0.2, 0.3, 0.4]), Ok(None));
-        assert_eq!(
-            detector.process_samples(&[0.5, 0.6, 0.7, 0.8]),
-            Ok(Some(0.7))
-        );
+        assert!(hits.windows(2).all(|w| w[0] == w[1]));
     }
 
     #[test]
@@ -866,10 +636,10 @@ mod tests {
             scores: vec![0.9, 0.2],
             seen_chunks: Vec::new(),
         };
-        let mut detector = LiveKitDetector::with_settings(scorer, 3, 6, 0.5, 1);
+        let mut detector = LiveKitDetector::new(scorer, 6, 0.5);
         detector.set_diagnostics_enabled(true);
         let mut runtime = BufferedWakeWordRuntime::new(detector).with_diagnostics(
-            WakeDiagnostics::new("/tmp/synthetic/model.onnx", 0.5, 16_000, 6, 3),
+            WakeDiagnostics::new("/tmp/synthetic/model.onnx", 0.5, 16_000, 6, 6),
         );
         runtime.diagnostics.set_enabled(true, 0);
 
@@ -903,13 +673,13 @@ mod tests {
     #[test]
     fn diagnostics_score_cadence_tracks_inferences_not_input_frames() {
         let scorer = FakeScorer {
-            scores: vec![0.2; 5],
+            scores: vec![0.2; 6],
             seen_chunks: Vec::new(),
         };
-        let mut detector = LiveKitDetector::with_settings(scorer, 4, 8, 0.5, 1);
+        let mut detector = LiveKitDetector::new(scorer, 4, 0.5);
         detector.set_diagnostics_enabled(true);
         let mut runtime = BufferedWakeWordRuntime::new(detector)
-            .with_diagnostics(WakeDiagnostics::new("test.onnx", 0.5, 16_000, 8, 4));
+            .with_diagnostics(WakeDiagnostics::new("test.onnx", 0.5, 16_000, 4, 4));
         runtime.diagnostics.set_enabled(true, 0);
 
         for _ in 0..8 {
@@ -930,22 +700,7 @@ mod tests {
                 )
             })
             .count();
-        assert_eq!(scores, 5);
-        assert_eq!(runtime.detector.scorer.seen_chunks.len(), 5);
-    }
-
-    fn fixtures_dir() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests")
-            .join("fixtures")
-    }
-
-    fn read_wav_f32(path: &Path) -> Vec<f32> {
-        let mut reader = WavReader::open(path)
-            .unwrap_or_else(|error| panic!("open {}: {error}", path.display()));
-        reader
-            .samples::<i16>()
-            .map(|sample| sample.expect("wav sample") as f32 / 32_768.0)
-            .collect()
+        assert_eq!(scores, 6);
+        assert_eq!(runtime.detector.scorer.seen_chunks.len(), 6);
     }
 }

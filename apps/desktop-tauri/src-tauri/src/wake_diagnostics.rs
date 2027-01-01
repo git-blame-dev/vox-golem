@@ -207,7 +207,7 @@ impl WakeDiagnostics {
             schema_version: SCHEMA_VERSION,
             enabled: self.enabled,
             model: self.model.clone(),
-            feature_profile: String::from("normalized_f32"),
+            feature_profile: String::from("livekit_v2_streaming"),
             threshold: self.threshold,
             sample_rate_hz: self.sample_rate_hz,
             window_samples: self.window_samples,
@@ -260,7 +260,7 @@ impl WakeDiagnosticEvent {
 
 fn public_model_category(model: &str) -> String {
     match model.rsplit(['/', '\\']).next().unwrap_or_default() {
-        "hey_livekit" | "hey_livekit.onnx" => String::from("hey_livekit"),
+        "hey_jarvis" | "hey_jarvis.onnx" => String::from("hey_jarvis"),
         _ => String::from("custom_or_unknown"),
     }
 }
@@ -293,13 +293,7 @@ mod tests {
     };
 
     fn diagnostics() -> WakeDiagnostics {
-        WakeDiagnostics::new(
-            "/private/models/hey_livekit.onnx",
-            0.68,
-            16_000,
-            32_000,
-            1_280,
-        )
+        WakeDiagnostics::new("/private/models/hey_jarvis.onnx", 0.5, 16_000, 1_280, 1_280)
     }
 
     #[test]
@@ -315,18 +309,18 @@ mod tests {
             ),
             ("/synthetic/私人 🧪.onnx", "custom_or_unknown"),
             ("", "custom_or_unknown"),
-            ("hey_livekit.onnx.backup", "custom_or_unknown"),
-            ("/synthetic/hey_livekit.onnx", "hey_livekit"),
-            (r"C:\synthetic\hey_livekit.onnx", "hey_livekit"),
-            ("hey_livekit", "hey_livekit"),
+            ("hey_jarvis.onnx.backup", "custom_or_unknown"),
+            ("/synthetic/hey_jarvis.onnx", "hey_jarvis"),
+            (r"C:\synthetic\hey_jarvis.onnx", "hey_jarvis"),
+            ("hey_jarvis", "hey_jarvis"),
         ] {
-            let mut diagnostics = WakeDiagnostics::new(path, 0.68, 16_000, 32_000, 1_280);
+            let mut diagnostics = WakeDiagnostics::new(path, 0.5, 16_000, 1_280, 1_280);
             diagnostics.set_enabled(true, 0);
             let snapshot = diagnostics.mark(WakeDiagnosticMarker::WakeAttempt, 40);
             let json = serde_json::to_value(snapshot).unwrap();
             assert_eq!(json["model"], expected);
             assert!(!json.to_string().contains("SYNTHETIC_PRIVATE_MODEL"));
-            assert_eq!(json["threshold"], serde_json::json!(0.68_f32));
+            assert_eq!(json["threshold"], serde_json::json!(0.5_f32));
             assert_eq!(json["events"][0]["marker"], "wake_attempt");
         }
     }
@@ -390,10 +384,10 @@ mod tests {
         let frozen = diagnostics.mark(WakeDiagnosticMarker::WakeAttempt, 40);
         diagnostics.record_phase(WakeDiagnosticPhase::Processing, 80);
         assert_eq!(frozen.events.len(), 1);
-        assert_eq!(frozen.model, "hey_livekit");
+        assert_eq!(frozen.model, "hey_jarvis");
         let json = serde_json::to_value(&frozen).unwrap();
         assert_eq!(json["schema_version"], 1);
-        assert_eq!(json["feature_profile"], "normalized_f32");
+        assert_eq!(json["feature_profile"], "livekit_v2_streaming");
         assert_eq!(json["events"][0]["kind"], "marker");
         assert_eq!(json["events"][0]["marker"], "wake_attempt");
         assert_eq!(

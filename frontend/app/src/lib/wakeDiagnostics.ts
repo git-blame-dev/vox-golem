@@ -5,7 +5,7 @@ export interface WakeDiagnosticsSnapshot {
   readonly schema_version: 1
   readonly enabled: boolean
   readonly model: string
-  readonly feature_profile: 'normalized_f32'
+  readonly feature_profile: 'livekit_v2_streaming'
   readonly threshold: number
   readonly sample_rate_hz: number
   readonly window_samples: number
@@ -23,7 +23,7 @@ export function parseWakeDiagnosticsSnapshot(value: unknown): WakeDiagnosticsSna
     || value['schema_version'] !== 1
     || typeof value['enabled'] !== 'boolean'
     || typeof value['model'] !== 'string'
-    || value['feature_profile'] !== 'normalized_f32'
+    || value['feature_profile'] !== 'livekit_v2_streaming'
     || !isFiniteNumber(value['threshold'])
     || !isFiniteNumber(value['sample_rate_hz'])
     || !isFiniteNumber(value['window_samples'])
@@ -38,8 +38,8 @@ export function parseWakeDiagnosticsSnapshot(value: unknown): WakeDiagnosticsSna
   return {
     schema_version: 1,
     enabled: value['enabled'],
-    model: value['model'] === 'hey_livekit' ? 'hey_livekit' : 'custom_or_unknown',
-    feature_profile: 'normalized_f32',
+    model: value['model'] === 'hey_jarvis' ? 'hey_jarvis' : 'custom_or_unknown',
+    feature_profile: 'livekit_v2_streaming',
     threshold: value['threshold'],
     sample_rate_hz: value['sample_rate_hz'],
     window_samples: value['window_samples'],

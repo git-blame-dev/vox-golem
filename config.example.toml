@@ -2,12 +2,12 @@
 # Model files are intentionally external: Vox Golem does not download them.
 # Web lookup permission is independent of Quick/Verify/Research effort.
 web_enabled = true
-wake_word_model_path = "models/hey_livekit.onnx"
+wake_word_model_path = "models/hey_jarvis.onnx"
 parakeet_model_dir = "models/parakeet-v2"
 silero_vad_model = "models/silero-vad.onnx"
 initial_silence_timeout_ms = 2500
 silence_timeout_ms = 750
-wake_word_detection_threshold = 0.68
+wake_word_detection_threshold = 0.5
 response_backend = "llama_cpp"
 
 [opencode]

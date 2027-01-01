@@ -68,7 +68,7 @@ describe('WakeDiagnostics', () => {
     vi.useRealTimers()
   })
 
-  it.each(['SYNTHETIC_PRIVATE_MODEL', '/synthetic/SYNTHETIC_PRIVATE_MODEL.onnx', 'C:\\synthetic\\SYNTHETIC_PRIVATE_MODEL.onnx', '私人 🧪', '', 'hey_livekit', 'custom_or_unknown'])('categorizes model %s in rendered and downloadable diagnostics', async (model) => {
+  it.each(['SYNTHETIC_PRIVATE_MODEL', '/synthetic/SYNTHETIC_PRIVATE_MODEL.onnx', 'C:\\synthetic\\SYNTHETIC_PRIVATE_MODEL.onnx', '私人 🧪', '', 'hey_jarvis', 'custom_or_unknown'])('categorizes model %s in rendered and downloadable diagnostics', async (model) => {
     const created: Blob[] = []
     vi.spyOn(URL, 'createObjectURL').mockImplementation((value) => {
       if (value instanceof Blob) created.push(value)
@@ -79,7 +79,7 @@ describe('WakeDiagnostics', () => {
     const container = await render()
     await click(container, 'Wake diagnostics')
     await click(container, 'Start collection')
-    const expected = model === 'hey_livekit' ? model : 'custom_or_unknown'
+    const expected = model === 'hey_jarvis' ? model : 'custom_or_unknown'
     await click(container, 'Export current snapshot')
     const exported = JSON.parse(await created[0]!.text()) as Record<string, unknown>
     expect(exported['model']).toBe(expected)
@@ -480,8 +480,8 @@ function getButton(container: HTMLElement, name: string): HTMLButtonElement {
 
 function diagnosticSnapshot(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schema_version: 1, enabled: false, model: 'hey-livekit', feature_profile: 'normalized_f32', threshold: 0.68,
-    sample_rate_hz: 16_000, window_samples: 32_000, hop_samples: 1_280, warmup_remaining_samples: 0,
+    schema_version: 1, enabled: false, model: 'hey-jarvis', feature_profile: 'livekit_v2_streaming', threshold: 0.5,
+    sample_rate_hz: 16_000, window_samples: 1_280, hop_samples: 1_280, warmup_remaining_samples: 0,
     phase: 'sleeping', dropped_events: 0, events: [], ...overrides,
   }
 }
