@@ -514,7 +514,7 @@ fn process_frame(app: &tauri::AppHandle, frame: desktop_voice::VoiceFrame) -> Re
             state
                 .voice_input_reset_pending
                 .store(true, Ordering::Release);
-        } else if phase == RuntimePhasePayload::Listening && state.parakeet_runtime().is_some() {
+        } else if speech && state.parakeet_runtime().is_some() {
             partial_action = request_partial_snapshot_after_detected_speech(
                 &pipeline,
                 &mut *state
@@ -1235,7 +1235,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_partial_handoff_resolves_the_new_sessions_origin_not_the_old_worker() {
+    fn new_session_waits_for_old_worker_and_uses_fresh_capture_authority() {
         let state = build_nonfatal_config_error_app_state(
             default_voice_pipeline_config(),
             embedded_cue_asset_paths(),
@@ -1271,15 +1271,22 @@ mod tests {
         };
         *state.native_partial_authority.lock().unwrap() = Some(new);
         scheduler.start_session(2);
-        let _ = scheduler.request_snapshot(2_000, &samples);
-        let next = scheduler.complete(2_500, 1, old_revision, "Obsolete synthetic partial".into());
+        assert_eq!(
+            scheduler.request_snapshot(2_000, &samples),
+            partial_transcription::PartialTranscriptionAction::Ignore
+        );
+        let next = scheduler.complete(1, old_revision, "Obsolete synthetic partial".into());
+        assert_eq!(
+            next,
+            partial_transcription::PartialTranscriptionAction::Ignore
+        );
         let partial_transcription::PartialTranscriptionAction::StartSnapshot {
             session_id,
             revision,
             ..
-        } = next
+        } = scheduler.request_snapshot(2_501, &samples)
         else {
-            panic!("pending new session transfers to old worker");
+            panic!("new session needs a fresh snapshot");
         };
         let authority = partial_authority(&state, session_id)
             .expect("new snapshot has its own capture authority");
@@ -1287,12 +1294,7 @@ mod tests {
         assert_ne!(authority.epoch, old.epoch);
         assert!(partial_authority(&state, 1).is_none());
         assert!(matches!(
-            scheduler.complete(
-                3_000,
-                session_id,
-                revision,
-                "Current synthetic partial".into()
-            ),
+            scheduler.complete(session_id, revision, "Current synthetic partial".into()),
             partial_transcription::PartialTranscriptionAction::PublishText { session_id: 2, .. }
         ));
         state.native_voice.stop(None).unwrap();

@@ -9816,7 +9816,7 @@ fn ingest_audio_frame_from_state(
             .map_err(|_| String::from("partial transcription lock is poisoned"))?
             .start_session(session_id);
         partial_transcription::PartialTranscriptionAction::Ignore
-    } else if started_listening {
+    } else if speech_detected {
         let mut scheduler = app_state
             .partial_transcription
             .lock()
@@ -9864,25 +9864,19 @@ fn spawn_partial_transcription(
     };
 
     tauri::async_runtime::spawn(async move {
-        let mut update_guard = Some(update_guard);
-        let mut next_action = action;
-        while let partial_transcription::PartialTranscriptionAction::StartSnapshot {
+        if let partial_transcription::PartialTranscriptionAction::StartSnapshot {
             session_id,
             revision,
             samples,
-        } = next_action
+        } = action
         {
             let started = Instant::now();
-            let runtime = Arc::clone(&parakeet_runtime);
-            // The scheduler may hand an old worker a newer session's pending
-            // snapshot. Resolve authority for THIS action, never for the worker.
+            let runtime = parakeet_runtime;
             let native_voice =
                 desktop_voice_adapter::partial_authority(&app.state::<AppState>(), session_id);
             let inference_app = app.clone();
             let physical = app.state::<AppState>().native_voice_work.register();
-            let operation = update_guard
-                .take()
-                .expect("partial worker owns operation lease");
+            let operation = update_guard;
             let result = spawn_runtime_blocking(move || {
                 let _physical = physical;
                 let result = (|| {
@@ -9917,12 +9911,8 @@ fn spawn_partial_transcription(
                 (result, operation)
             })
             .await;
-            let result = match result {
-                Ok((result, operation)) => {
-                    update_guard = Some(operation);
-                    result
-                }
-                Err(_) => break,
+            let Ok((result, _operation)) = result else {
+                return;
             };
 
             let succeeded = result.is_ok();
@@ -9957,14 +9947,9 @@ fn spawn_partial_transcription(
                     },
                 );
             }
-            next_action = match scheduler.lock() {
-                Ok(mut scheduler) => scheduler.complete(
-                    desktop_voice_adapter::monotonic_ms(&app_state),
-                    session_id,
-                    revision,
-                    text,
-                ),
-                Err(_) => break,
+            let next_action = match scheduler.lock() {
+                Ok(mut scheduler) => scheduler.complete(session_id, revision, text),
+                Err(_) => return,
             };
 
             if let partial_transcription::PartialTranscriptionAction::PublishText {
@@ -9982,7 +9967,6 @@ fn spawn_partial_transcription(
                         text,
                     );
                 }
-                break;
             }
         }
     });
@@ -13273,10 +13257,7 @@ fn build_app_state<R: tauri::Runtime>(_app: &tauri::AppHandle<R>) -> AppState {
         Ok(config) => {
             let telemetry_sink = new_telemetry_sink(config.telemetry, config.logging.enabled);
             let mut capabilities = configured_capabilities(&config);
-            let voice_pipeline_config = voice_pipeline_config_with_silence_timeouts(
-                config.initial_silence_timeout_ms,
-                config.silence_timeout_ms,
-            );
+            let voice_pipeline_config = configured_voice_pipeline(&config);
             let supported_response_profiles = supported_response_profiles(&config.response_backend);
             let selected_response_profile = Arc::new(Mutex::new(
                 resolve_selected_response_profile(&supported_response_profiles),
@@ -14112,6 +14093,15 @@ fn to_runtime_phase_payload(
         voxgolem_core::runtime::RuntimePhase::Executing => RuntimePhasePayload::Executing,
         voxgolem_core::runtime::RuntimePhase::Error => RuntimePhasePayload::Error,
     }
+}
+
+fn configured_voice_pipeline(
+    config: &voxgolem_core::config::RuntimeConfig,
+) -> voxgolem_core::voice_pipeline::VoicePipelineConfig {
+    voice_pipeline_config_with_silence_timeouts(
+        config.initial_silence_timeout_ms,
+        config.silence_timeout_ms,
+    )
 }
 
 fn default_voice_pipeline_config() -> voxgolem_core::voice_pipeline::VoicePipelineConfig {
@@ -22622,6 +22612,70 @@ mod tests {
         assert_eq!(response.runtime_phase, RuntimePhasePayload::Sleeping);
         assert_eq!(response.transcript_text, None);
         assert!(!response.heard_speech);
+    }
+
+    #[test]
+    fn short_question_waits_for_full_silence_and_resumed_speech_restarts_it() {
+        use voxgolem_core::voice_pipeline::{
+            apply_voice_pipeline_event, prepare_audio_frame_update, prepare_silence_check,
+            VoicePipelineAction, VoicePipelineEvent, VoicePipelineState,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "initial_silence_timeout_ms = 2700\n").unwrap();
+        let runtime = voxgolem_core::config::load_runtime_config(Some(&path)).unwrap();
+        let config = super::configured_voice_pipeline(&runtime);
+        assert_eq!(
+            config.session().voice_turn().initial_silence_timeout_ms(),
+            2700
+        );
+        let mut state = VoicePipelineState::new(config).unwrap();
+        for event in [
+            VoicePipelineEvent::StartupValidated,
+            VoicePipelineEvent::WakeWordDetected { now_ms: 0 },
+        ] {
+            state = apply_voice_pipeline_event(&state, config, event).unwrap().0;
+        }
+        // Twelve 30 ms voiced frames previously selected the 450 ms shortcut.
+        for now in (30..=360).step_by(30) {
+            prepare_audio_frame_update(&mut state, config, &[0.25; 480], None, Some(now))
+                .unwrap()
+                .commit();
+        }
+        for offset in [450, 600, 749] {
+            assert_eq!(
+                prepare_silence_check(&mut state, config, 360 + offset)
+                    .unwrap()
+                    .commit(),
+                VoicePipelineAction::None
+            );
+        }
+        let mut uninterrupted = state.clone();
+        assert!(matches!(
+            prepare_silence_check(&mut uninterrupted, config, 1110)
+                .unwrap()
+                .commit(),
+            VoicePipelineAction::FinishedUtterance { .. }
+        ));
+        prepare_audio_frame_update(&mut state, config, &[0.5; 480], None, Some(1110))
+            .unwrap()
+            .commit();
+        assert_eq!(
+            prepare_silence_check(&mut state, config, 1859)
+                .unwrap()
+                .commit(),
+            VoicePipelineAction::None
+        );
+        let VoicePipelineAction::FinishedUtterance {
+            transcription_input,
+        } = prepare_silence_check(&mut state, config, 1860)
+            .unwrap()
+            .commit()
+        else {
+            panic!("expected complete turn")
+        };
+        assert_eq!(transcription_input.samples().len(), 13 * 480);
+        assert_eq!(transcription_input.samples().last(), Some(&0.5));
     }
 
     #[test]
