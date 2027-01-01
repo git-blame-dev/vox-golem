@@ -241,6 +241,19 @@ assert.equal(release().restored,true);
             report.write_text(json.dumps(value))
             with self.assertRaises(ValueError): runner.validate_offline_evidence(report, binary, {}, {})
 
+    def test_voice_breakdown_separates_lock_wait_and_missing_playback(self):
+        events = [dict(stage=stage, elapsed_us=i * 2000) for i, stage in enumerate(
+            ['voice_endpoint', 'final_asr_started', 'final_asr_lock_acquired', 'final_asr_completed'])]
+        result = runner.stage_breakdown(events, voice=True)
+        self.assertEqual(result['endpoint_to_final_asr_ms'], 6)
+        self.assertEqual(result['asr_lock_wait_ms'], 2)
+        self.assertEqual(result['final_asr_ms'], 2)
+        self.assertIsNone(result['final_asr_to_output_activation_ms'])
+        events.append(dict(stage='reply_output_activated', elapsed_us=18000))
+        self.assertEqual(runner.stage_breakdown(events, voice=True)['final_asr_to_output_activation_ms'], 12)
+        events.append(events[2])
+        self.assertIsNone(runner.stage_breakdown(events, voice=True)['asr_lock_wait_ms'])
+
     def test_native_stage_intervals_use_matching_boundaries_and_never_sum_overlap(self):
         events = [{'stage': stage, 'elapsed_us': at, 'round': turn} for stage, at, turn in [
             ('prompt_command_started', 1000, 0), ('prompt_admitted', 1100, 0),

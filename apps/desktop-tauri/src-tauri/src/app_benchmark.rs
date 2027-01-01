@@ -91,6 +91,7 @@ struct Trace {
     burst_emissions: u64,
     commands: BTreeMap<&'static str, CommandStats>,
     native_baseline: NativeAudioCounts,
+    vad_gap_ms: Option<u64>,
 }
 
 /// Complete means a nonblank run followed by whitespace, or a completed stream.
@@ -199,10 +200,18 @@ pub(crate) fn native_voice_failure(category: &'static str) {
     counter.fetch_add(1, Ordering::Relaxed);
 }
 
+// Capture sample time, separate from the host-monotonic inference events.
+pub(crate) fn record_vad_gap(ms: u64) {
+    if let Ok(mut trace) = TRACE.lock() {
+        trace.vad_gap_ms.get_or_insert(ms);
+    }
+}
+
 fn native_audio_metadata(trace: &Trace, totals: NativeAudioCounts) -> serde_json::Value {
     let baseline = trace.native_baseline;
     serde_json::json!({
         "schema": 1,
+        "last_vad_to_endpoint_ms":trace.vad_gap_ms,
         "admitted_frames": totals.admitted_frames.saturating_sub(baseline.admitted_frames),
         "admitted_samples": totals.admitted_samples.saturating_sub(baseline.admitted_samples),
         "processed_frames": totals.processed_frames.saturating_sub(baseline.processed_frames),
@@ -1094,6 +1103,7 @@ shutil.copytree(run/'config',root/'VoxGolem')
     fn native_audio_metadata_separates_audio_failures_from_trace_loss() {
         let trace = Trace {
             dropped: 7,
+            vad_gap_ms: Some(480),
             frame_emissions: 2,
             native_baseline: NativeAudioCounts {
                 admitted_frames: 100,
@@ -1121,7 +1131,7 @@ shutil.copytree(run/'config',root/'VoxGolem')
         assert_eq!(
             metadata,
             serde_json::json!({
-                "schema": 1, "admitted_frames": 80, "admitted_samples": 38_400,
+                "schema": 1, "last_vad_to_endpoint_ms":480, "admitted_frames": 80, "admitted_samples": 38_400,
                 "processed_frames": 79, "pcm_events_emitted": 2,
                 "overflows": 1, "stalls": 2, "capture_failures": 3, "processing_failures": 4,
             })

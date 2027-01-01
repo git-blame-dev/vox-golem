@@ -485,6 +485,8 @@ fn process_frame(app: &tauri::AppHandle, frame: desktop_voice::VoiceFrame) -> Re
                 .map_err(|_| String::from("partial voice authority unavailable"))? = Some(token);
         }
         if state.voice_auto_stop.load(Ordering::Acquire) {
+            #[cfg(feature = "app-benchmark")]
+            let last_activity = pipeline.session().voice_turn().last_activity_ms();
             final_action = voxgolem_core::voice_pipeline::prepare_silence_check(
                 &mut pipeline,
                 state.voice_pipeline_config,
@@ -492,6 +494,13 @@ fn process_frame(app: &tauri::AppHandle, frame: desktop_voice::VoiceFrame) -> Re
             )
             .map_err(|_| String::from("Native voice endpoint was rejected"))?
             .commit();
+            #[cfg(feature = "app-benchmark")]
+            if matches!(final_action, VoicePipelineAction::FinishedUtterance { .. }) {
+                app_benchmark::mark_once("voice_endpoint");
+                if let Some(last) = last_activity {
+                    app_benchmark::record_vad_gap(frame.sample_end_ms.saturating_sub(last));
+                }
+            }
         }
         if matches!(
             final_action,
@@ -751,7 +760,11 @@ fn spawn_final(
             let result = runtime
                 .lock()
                 .map_err(|_| ())
-                .and_then(|mut runtime| runtime.transcribe(&input).map_err(|_| ()))
+                .and_then(|mut runtime| {
+                    #[cfg(feature = "app-benchmark")]
+                    app_benchmark::mark_once("final_asr_lock_acquired");
+                    runtime.transcribe(&input).map_err(|_| ())
+                })
                 .map(|text| text.text().to_owned());
             #[cfg(feature = "app-benchmark")]
             app_benchmark::mark_once("final_asr_completed");

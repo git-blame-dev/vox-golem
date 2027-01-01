@@ -601,7 +601,7 @@ field.dispatchEvent(new Event('input',{bubbles:true}));''', text)
              5, 'typed_admission_ready')
 
 
-def stage_breakdown(events):
+def stage_breakdown(events, *, voice=False):
     """All intervals here use one native monotonic origin; none are summed."""
     def first(name):
         return next((e['elapsed_us'] for e in events if e['stage'] == name), None)
@@ -615,6 +615,14 @@ def stage_breakdown(events):
             return None
         (ai, av), (bi, bv) = a[0], b[0]
         return (bv-av)/1000 if (ai <= bi and type(av) is int and type(bv) is int and 0 <= av <= bv) else None
+    if voice:
+        return {
+            'endpoint_to_asr_worker_ms': speech_between('voice_endpoint', 'final_asr_started'),
+            'asr_lock_wait_ms': speech_between('final_asr_started', 'final_asr_lock_acquired'),
+            'final_asr_ms': speech_between('final_asr_lock_acquired', 'final_asr_completed'),
+            'endpoint_to_final_asr_ms': speech_between('voice_endpoint', 'final_asr_completed'),
+            'final_asr_to_output_activation_ms': speech_between('final_asr_completed', 'reply_output_activated'),
+        }
     tools = []
     for event in events:
         if event['stage'] not in ('search_started', 'read_started'): continue
@@ -1160,6 +1168,7 @@ return {text:rendered,urls};''', request_id)
             'readable_pages': native.get('readable_pages', 0),
             'service_metadata': service_metadata,
             'source_links': final['source_links'], 'native_events': events,
+            'voice_breakdown': stage_breakdown(events, voice=True) if entry == 'voice' and native['dropped'] == 0 else None,
             'native_audio': native.get('native_audio'),
             'handler_call_metadata': native.get('handler_call_metadata'),
             'native_audio_owned': native_audio_owned(native) if entry == 'voice' else None,
