@@ -13,8 +13,6 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-private data class RelayPending(val bytes: ByteArray, val after: (() -> Unit)?)
-
 /** One process admission, including unconfirmed retirement. No per-message threads or global ID map. */
 internal class PhoneRelayRuntime(
     private val platform: PhoneRelayPlatform,
@@ -101,10 +99,9 @@ internal class PhoneRelayRuntime(
         private var retirement: (() -> Unit)? = null
         private var nextSeq = 1L
         private var controlSeq = 1L
-        private var cancelSent = false
         private var ackReceived = false
         private var cancellationQueued = false
-        private val outbox = ArrayDeque<RelayPending>()
+        private val outbox = ArrayDeque<ByteArray>()
         private var queuedBytes = 0
 
         fun arm(milliseconds: Long) = synchronized(state) {
@@ -131,13 +128,14 @@ internal class PhoneRelayRuntime(
                 val path = PhoneRelayWire.PREFIX + UUID.randomUUID()
                 val opened = platform.open(selected, path)
                 synchronized(state) {
+                    if (stopped) { opened.close(); return }
                     connection = opened
                     check(opened.nodeId == selected.nodeId && opened.path == path)
-                    if (cancelled || stopped) { finish(); return }
+                    if (cancelled) { finish(); return }
                 }
                 val input = DataInputStream(opened.input())
                 val output = DataOutputStream(opened.output())
-                startWriter(output)
+                startWriter(output, selected)
                 synchronized(state) {
                     check(selected.stillApproved())
                     if (cancelled || stopped) { finish(); return }
@@ -148,10 +146,11 @@ internal class PhoneRelayRuntime(
                 val events = PhoneRelayEvents(wireId)
                 while (true) {
                     val event = events.accept(PhoneRelayWire.read(input))
+                    val type = event.getString("type")
                     val deliver = synchronized(state) {
                         check(selected.stillApproved())
                         val target = callback.takeUnless { cancelled }
-                        when (event.getString("type")) {
+                        when (type) {
                             "dispatched" -> target?.let { { it.onRequestDispatched() } }
                             "status" -> target?.let { { it.onStatus(event.getString("status")) } }
                             "first_text" -> target?.let { { it.onFirstText(event.getLong("milliseconds")) } }
@@ -165,16 +164,27 @@ internal class PhoneRelayRuntime(
                             }
                             "retired" -> {
                                 retired = true // Provider's public retirement contract, not a remote TPU hardware ACK.
-                                sendControl("retired_ack") { finish() }
+                                sendControl("retired_ack")
                                 arm(cleanupMs)
-                                return
+                                null
                             }
                             else -> null
                         }
                     }
+                    // Wait outside state. Only the validated frame proves provider retirement.
+                    if (type == "retired") return awaitPhoneClose(input)
                     deliver?.invoke()
                 }
             } catch (_: Exception) { fail() }
+        }
+
+        private fun awaitPhoneClose(input: DataInputStream) {
+            try {
+                check(input.read() == -1) // No frames are valid after retirement.
+            } catch (_: java.io.IOException) {
+                // Channel closure may surface as an I/O error instead of EOF.
+            }
+            finish()
         }
 
         fun receive() {
@@ -185,7 +195,7 @@ internal class PhoneRelayRuntime(
                 route = selected
                 val input = DataInputStream(channel.input())
                 val output = DataOutputStream(channel.output())
-                startWriter(output)
+                startWriter(output, selected)
                 val header = PhoneRelayWire.read(input)
                 check(header.getString("type") == "request" && header.get("seq") == 0)
                 val remoteId = header.get("requestId") as? String ?: throw IllegalStateException()
@@ -301,43 +311,41 @@ internal class PhoneRelayRuntime(
             send(json)
         }
 
-        private fun sendControl(type: String, after: (() -> Unit)? = null) = synchronized(state) {
-            send(JSONObject().put("type", type).put("requestId", wireId).put("seq", controlSeq++), after)
+        private fun sendControl(type: String) = synchronized(state) {
+            send(JSONObject().put("type", type).put("requestId", wireId).put("seq", controlSeq++))
         }
 
-        private fun send(json: JSONObject, after: (() -> Unit)? = null) {
+        private fun send(json: JSONObject) {
             try {
-                val bytes = PhoneRelayWire.encode(json)
-                enqueue(bytes, after)
+                enqueue(PhoneRelayWire.encode(json))
             } catch (_: Exception) { fail() }
         }
 
-        private fun enqueue(bytes: ByteArray, after: (() -> Unit)? = null) = synchronized(state) {
+        private fun enqueue(bytes: ByteArray) = synchronized(state) {
             check(!stopped && outbox.size < MAX_OUTBOX_RECORDS && queuedBytes + bytes.size <= MAX_OUTBOX_BYTES)
-            outbox.addLast(RelayPending(bytes, after))
+            outbox.addLast(bytes)
             queuedBytes += bytes.size
             state.notifyAll()
         }
 
-        private fun startWriter(output: DataOutputStream) {
+        private fun startWriter(output: DataOutputStream, selected: PhoneRelayRoute) {
             io.execute {
                 try {
                     while (true) {
                         val pending = synchronized(state) {
                             while (outbox.isEmpty() && !stopped) state.wait()
                             if (stopped) return@execute
-                            outbox.first() to route
+                            outbox.first()
                         }
                         // Re-fence each queued frame immediately before I/O, without holding state
                         // or enrollment locks. Bytes already in flight cannot be recalled.
-                        check(pending.second?.stillApproved?.invoke() == true)
-                        PhoneRelayWire.write(output, pending.first.bytes)
+                        check(selected.stillApproved())
+                        PhoneRelayWire.write(output, pending)
                         synchronized(state) {
                             if (stopped) return@execute
                             outbox.removeFirst()
-                            queuedBytes -= pending.first.bytes.size
+                            queuedBytes -= pending.size
                         }
-                        pending.first.after?.invoke()
                     }
                 } catch (_: Exception) { fail() }
             }
@@ -345,12 +353,12 @@ internal class PhoneRelayRuntime(
 
         fun cancel() {
             val nativeWorker = synchronized(state) {
-                if (cancelled) return
+                if (cancelled || retired) return
                 cancelled = true
                 callback = null
                 outcome = CANCELLED
                 returned.countDown()
-                if (watch && contacted && !stopped && !cancelSent) { cancelSent = true; sendControl("cancel") }
+                if (watch && contacted && !stopped) sendControl("cancel")
                 arm(cleanupMs)
                 worker
             }
@@ -385,6 +393,8 @@ internal class PhoneRelayRuntime(
         /** Close transport at a finite deadline. Keep the one admission quarantined if retirement is unknown. */
         private fun finish() {
             val action = synchronized(state) {
+                // Deadline, EOF and late provider retirement can all reach finish.
+                val toClose = if (stopped) null else connection
                 stopped = true
                 callback = null
                 timer?.cancel(false)
@@ -392,12 +402,15 @@ internal class PhoneRelayRuntime(
                 outbox.clear()
                 queuedBytes = 0
                 state.notifyAll()
-                connection?.close()
                 if ((!watch && !admitted) || (watch && !contacted)) retired = true
-                if (retired) releaseExecution()
+                if (retired) {
+                    releaseExecution()
+                    // Free admission before the peer observes EOF or a local observer sees stopped.
+                    release(this)
+                }
+                toClose?.close()
                 if (retired) retirement.also { retirement = null } else null
             }
-            if (synchronized(state) { retired }) release(this)
             if (action != null) {
                 try { io.execute { try { action() } catch (_: RuntimeException) { Log.w("PhoneRelay", "relay_retirement_listener_failed") } } } catch (_: RuntimeException) {
                     // Runtime shutdown only: ownership is already retired, and the caller may

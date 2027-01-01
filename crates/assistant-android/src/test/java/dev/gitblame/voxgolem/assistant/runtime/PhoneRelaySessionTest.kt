@@ -78,10 +78,10 @@ class PhoneRelaySessionTest {
         override val nodeId: String, override val path: String,
         private val incoming: InputStream, private val outgoing: OutputStream,
     ) : PhoneRelayConnection {
-        val closed = AtomicBoolean()
+        val closes = AtomicInteger()
         override fun input() = incoming
         override fun output() = outgoing
-        override fun close() { closed.set(true); runCatching { incoming.close() }; runCatching { outgoing.close() } }
+        override fun close() { closes.incrementAndGet(); runCatching { incoming.close() }; runCatching { outgoing.close() } }
     }
 
     internal inner class Fixture(val native: Native = Native(), cleanupMs: Long = 3_000) : AutoCloseable {
@@ -105,10 +105,13 @@ class PhoneRelaySessionTest {
         val leaseReleased = AtomicInteger()
         val leaseClosed = CountDownLatch(1)
         val approved = AtomicBoolean(true)
+        val phoneClosing = CountDownLatch(1)
+        var phoneCloseGate: CountDownLatch? = null
         val opens = AtomicInteger()
         var phoneProvider: ProviderNativeCalls = native
         @Volatile var incoming: Connection? = null
         private val calls = Executors.newCachedThreadPool()
+        val watchCloses get() = connections.first().closes.get()
         private val connections = Collections.synchronizedList(mutableListOf<Connection>())
         private val phonePlatform = object : PhoneRelayPlatform {
             override val watch = false
@@ -151,7 +154,12 @@ class PhoneRelaySessionTest {
                             phoneOutputGate?.await(5, TimeUnit.SECONDS)
                             output.write(bytes, off, len)
                         }
-                        override fun close() { phoneOutputGate?.countDown(); output.close() }
+                        override fun close() {
+                            phoneClosing.countDown()
+                            phoneCloseGate?.await(5, TimeUnit.SECONDS)
+                            phoneOutputGate?.countDown()
+                            output.close()
+                        }
                     }
                 }
                 val phoneInput = PipedInputStream(4 * 1024 * 1024)
@@ -186,6 +194,7 @@ class PhoneRelaySessionTest {
             assertEquals(2, native.calls.get())
         }
         override fun close() {
+            phoneCloseGate?.countDown()
             native.allowReturn.countDown()
             native.readinessGate?.countDown()
             discoveryGate?.countDown()
@@ -406,6 +415,8 @@ class PhoneRelaySessionTest {
 
     @Test fun foregroundAdmissionDenialConfirmsNonExecutionAndAllowsCleanRetry() {
         Fixture().use { fixture ->
+            val finishClose = CountDownLatch(1)
+            fixture.phoneCloseGate = finishClose
             fixture.leaseFailure = true
             val outcome = fixture.start().get(5, TimeUnit.SECONDS)
             assertEquals("error", JSONObject(outcome).getString("status"))
@@ -413,6 +424,14 @@ class PhoneRelaySessionTest {
             assertFalse(outcome.contains("SYNTHETIC_PRIVATE_WAKE_FAILURE"))
             val retired = CountDownLatch(1)
             fixture.watch.whenRetired(requestId) { retired.countDown() }
+            await(fixture.phoneClosing)
+            // An early retry must never put a request on the wire for a later cancel to race.
+            assertEquals(1L, retired.count)
+            val early = fixture.start(id = "synthetic-early")
+            assertEquals("relay_busy", JSONObject(early.get(5, TimeUnit.SECONDS)).getString("code"))
+            fixture.watch.cancel("synthetic-early")
+            assertEquals(1, fixture.opens.get())
+            finishClose.countDown()
             await(retired)
             assertEquals(0, fixture.native.calls.get())
             assertEquals(0, fixture.leaseAcquired.get())
@@ -425,6 +444,23 @@ class PhoneRelaySessionTest {
             fixture.watch.whenRetired(nextId) { nextRetired.countDown() }
             fixture.native.retire!!()
             await(nextRetired)
+        }
+    }
+
+    @Test fun confirmedRetirementReleasesLeaseBeforeCloseAndBoundsMissingPeerEof() {
+        Fixture(cleanupMs = 1_000).use { fixture ->
+            fixture.phoneCloseGate = CountDownLatch(1)
+            assertEquals("complete", JSONObject(fixture.start().get(5, TimeUnit.SECONDS)).getString("status"))
+            await(fixture.native.retirementRegistered)
+            val retired = CountDownLatch(1)
+            fixture.watch.whenRetired(requestId) { retired.countDown() }
+            fixture.native.retire!!()
+            await(fixture.phoneClosing)
+            assertEquals(1, fixture.leaseReleased.get())
+            // The provider proof was received. A missing transport close cannot hold the watch forever.
+            assertTrue(retired.await(3, TimeUnit.SECONDS))
+            assertEquals(1L, fixture.phoneCloseGate!!.count)
+            assertEquals(1, fixture.watchCloses)
         }
     }
 
@@ -483,10 +519,10 @@ class PhoneRelaySessionTest {
             await(fixture.native.entered)
             val incoming = requireNotNull(fixture.incoming)
             repeat(100) { fixture.phone.accept(incoming) }
-            assertFalse(incoming.closed.get())
+            assertEquals(0, incoming.closes.get())
             val duplicate = Connection(incoming.nodeId, incoming.path, ByteArrayInputStream(byteArrayOf()), ByteArrayOutputStream())
             fixture.phone.accept(duplicate)
-            assertTrue(duplicate.closed.get())
+            assertEquals(1, duplicate.closes.get())
             assertEquals(1, fixture.native.calls.get())
             fixture.watch.cancel(requestId)
             assertEquals("cancelled", JSONObject(response.get(5, TimeUnit.SECONDS)).getString("status"))
