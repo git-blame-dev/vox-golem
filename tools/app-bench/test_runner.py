@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -270,7 +271,6 @@ assert.equal(release().restored,true);
         self.assertIsNone(breakdown['model_rounds'][0]['dispatch_to_first_text_ms'])
 
     def test_typed_configuration_does_not_require_or_load_speech_assets(self):
-        import tomllib
         with tempfile.TemporaryDirectory(dir='/tmp/opencode') as temp:
             root = Path(temp)
             run = root/'run'; run.mkdir(mode=0o700)
@@ -562,8 +562,17 @@ assert.equal(release().restored,true);
                 asset = root/key
                 asset.touch()
                 lines.append(f'{key} = {json.dumps(str(asset))}')
+            lines.append('initial_silence_timeout_ms = 2700')
             config.write_text('\n'.join(lines))
             env = runner.isolated_environment(run, config, 'http://127.0.0.1:12345/responses')
+            identity = runner.speech_configuration_identity(config)
+            actual = tomllib.loads(Path(env['VOXGOLEM_CONFIG_PATH']).read_text())
+            for key, expected in [('initial_silence_timeout_ms', 2700), ('silence_timeout_ms', 750),
+                                  ('wake_word_detection_threshold', 0.5)]:
+                self.assertEqual(actual[key], expected)
+                self.assertEqual(identity[key], expected)
+            for key in identity['asset_sha256']:
+                self.assertEqual(Path(actual[key]), root/key)
             for key in ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME']:
                 self.assertTrue(Path(env[key]).is_relative_to(run))
                 self.assertNotEqual(env[key], os.environ.get(key))

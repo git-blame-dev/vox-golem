@@ -56,6 +56,8 @@ class VoiceSpeechTests(unittest.TestCase):
             config = tomllib.loads((run/'config/config.toml').read_text())
             self.assertEqual(config['silence_timeout_ms'], 750)
             self.assertTrue((run/'config'/config['wake_word_model_path']).is_file())
+            self.assertTrue((run/'config'/config['silero_vad_model']).is_file())
+            self.assertEqual(len(list((run/'config'/config['parakeet_model_dir']).iterdir())), 4)
             self.assertTrue(config['tts']['enabled'])
             self.assertFalse(config['web_enabled'])
             owner.job_started = True

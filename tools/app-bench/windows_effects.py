@@ -470,10 +470,16 @@ def unique_object(pairs):
 
 
 VOICE_PCM = 'fixtures/arithmetic.pcm'
-VOICE_ASSETS = ('models/hey_jarvis.onnx', 'models/silero-vad.onnx',
-                'models/parakeet-v2/encoder-model.int8.onnx',
-                'models/parakeet-v2/decoder_joint-model.int8.onnx',
-                'models/parakeet-v2/nemo128.onnx', 'models/parakeet-v2/vocab.txt')
+VOICE_MODELS = {
+    'wake_word_model_path': 'models/hey_jarvis.onnx',
+    'silero_vad_model': 'models/silero-vad.onnx',
+    'parakeet_model_dir': 'models/parakeet-v2',
+}
+VOICE_ASSETS = (
+    VOICE_MODELS['wake_word_model_path'], VOICE_MODELS['silero_vad_model'],
+    *(f"{VOICE_MODELS['parakeet_model_dir']}/{name}" for name in
+      ('encoder-model.int8.onnx', 'decoder_joint-model.int8.onnx', 'nemo128.onnx', 'vocab.txt')),
+)
 
 
 def stage_voice_input(root, run, manifest, owned):

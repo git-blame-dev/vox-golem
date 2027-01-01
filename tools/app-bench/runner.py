@@ -238,15 +238,30 @@ def typed_identity():
             'deferred_checks': ['desktop_capture', 'ui_source_projection', 'desktop_history_relaunch']}
 
 
+SPEECH_DEFAULTS = {
+    'initial_silence_timeout_ms': 2500,
+    'silence_timeout_ms': 750,
+    'wake_word_detection_threshold': 0.5,
+}
+
+
+def speech_settings(config):
+    return {key: config.get(key, default) for key, default in SPEECH_DEFAULTS.items()}
+
+
+def speech_assets(source_config, config):
+    for key in ('wake_word_model_path', 'silero_vad_model', 'parakeet_model_dir'):
+        path = source_config.parent / config[key]
+        if not path.exists():
+            raise ValueError('Required speech asset missing')
+        yield key, path
+
+
 def speech_configuration_identity(source_config):
     config = tomllib.loads(source_config.read_text())
-    identity = {key: config.get(key, default) for key, default in [
-        ('initial_silence_timeout_ms', 2500), ('silence_timeout_ms', 750),
-        ('wake_word_detection_threshold', 0.5)]}
+    identity = speech_settings(config)
     hashes = {}
-    for key in ['wake_word_model_path', 'silero_vad_model', 'parakeet_model_dir']:
-        path = Path(config[key])
-        if not path.is_absolute(): path = source_config.parent/path
+    for key, path in speech_assets(source_config, config):
         digest = hashlib.sha256()
         files = sorted(p for p in path.rglob('*') if p.is_file()) if path.is_dir() else [path]
         for file in files:
@@ -314,22 +329,15 @@ def isolated_environment(run, source_config, endpoint, live=False, reservation=N
         env[name] = str(path)
     config_path = run / 'config' / 'config.toml'
     config = []
-    for key in ([] if entry in ('typed', 'typed-speech', 'voice-speech') else ['wake_word_model_path', 'parakeet_model_dir', 'silero_vad_model']):
-        path = Path(original[key])
-        if not path.is_absolute():
-            path = source_config.parent / path
-        if not path.exists():
-            raise ValueError('Required speech asset missing')
-        config.append(f'{key} = {json.dumps(str(path.resolve()))}')
-    for key, default in [('initial_silence_timeout_ms', 2500), ('silence_timeout_ms', 750),
-                         ('wake_word_detection_threshold', 0.5)]:
-        config.append(f'{key} = {original.get(key, default)}')
+    if entry == 'voice-speech':
+        from windows_effects import VOICE_MODELS
+        config.extend(f'{key} = {json.dumps(path)}' for key, path in VOICE_MODELS.items())
+    elif entry not in ('typed', 'typed-speech'):
+        config.extend(f'{key} = {json.dumps(str(path.resolve()))}'
+                      for key, path in speech_assets(source_config, original))
+    config.extend(f'{key} = {value}' for key, value in speech_settings(original).items())
     # Custom is selected in assistant settings, not the legacy backend enum.
     # No OpenCode table means no unrelated server is started.
-    if entry == 'voice-speech':
-        config += ['wake_word_model_path = "models/hey_jarvis.onnx"',
-                   'silero_vad_model = "models/silero-vad.onnx"',
-                   'parakeet_model_dir = "models/parakeet-v2"']
     typed_speech = entry in ('typed-speech', 'voice-speech')
     config += [f'web_enabled = {str(not typed_speech).lower()}', 'response_backend = "opencode"', '[custom_openai]']
     if live:
@@ -735,6 +743,7 @@ def exercise_typed(driver, case, services=None, timeout=180, duplicate_click=Fal
             break
         time.sleep(0.05)
     host_completed = time.perf_counter()
+    native = None
     if profile and (not voice_input or final is not None):
         # Canonical text completion and physical local retirement are distinct.
         native = invoke(driver, 'benchmark_snapshot', observer=True)
@@ -749,7 +758,8 @@ def exercise_typed(driver, case, services=None, timeout=180, duplicate_click=Fal
         services.release_stream()
         if not services.wait_quiescent(): raise RuntimeError('Synthetic generation did not retire')
     after = invoke(driver, 'get_app_snapshot')
-    native = native if profile and (not voice_input or final is not None) else invoke(driver, 'benchmark_snapshot')
+    if native is None:
+        native = invoke(driver, 'benchmark_snapshot')
     added_once = len(after['transcript']) == len(before['transcript'])+1 and observation['users'] == 1
     turn = after['transcript'][-1] if added_once else {}
     text = turn.get('answer', {}).get('content', {}).get('text', '')
