@@ -186,6 +186,7 @@ function useFrontendSessionRuntime(session: SessionAuthority) {
   const [, setTtsPlaying] = session.fieldState('ttsPlaying')
   const [, setPendingTtsCommands] = session.fieldState('pendingTtsCommands')
   const [, setWakeConfidence] = session.fieldState('wakeConfidence')
+  const [, setWakePeak] = session.fieldState('wakePeak')
   const [isSwitchingResponseProfile, setIsSwitchingResponseProfile] = session.fieldState('isSwitchingResponseProfile')
   const [micStarting, setMicStarting] = session.fieldState('micStarting')
   const [micActive, setMicActive] = session.fieldState('micActive')
@@ -448,6 +449,7 @@ function useFrontendSessionRuntime(session: SessionAuthority) {
 
   const resetWakeConfidence = (): void => {
     setWakeConfidence(null)
+    setWakePeak(null)
   }
 
   useEffect(() => {
@@ -1939,6 +1941,7 @@ function useFrontendSessionRuntime(session: SessionAuthority) {
     setMicStarting(voice.state === 'starting')
     setMicActive(voice.state === 'active')
     setWakeConfidence(voice.wakeConfidence)
+    setWakePeak(voice.wakePeak)
     const partial = voice.partialTranscript
     const previousPartial = partialTranscriptionRef.current
     partialTranscriptionAllowedRef.current = partial !== null

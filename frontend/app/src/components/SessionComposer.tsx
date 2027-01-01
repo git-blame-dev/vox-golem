@@ -15,7 +15,7 @@ export const SessionComposer = memo(function SessionComposer({ session, view }: 
     typedCompletionSuffix, voiceCompletionSuffix, canSend, startupState, assistantSettingsLoadError, selectedInstantOption,
     selectedInstantProfileReady, canToggleMic, micStarting, micActive, assistantSettings, instantAssistantOptions,
     instantControlsDisabled, runtimeStatus, updateRuntimeBlocked,
-    promptActivity, wakeConfidence } = usePresentation(session, view, 'composer')
+    promptActivity, wakeConfidence, wakePeak } = usePresentation(session, view, 'composer')
   const { onSubmit, changeComposer,
     onComposerKeyDown, acceptTypedCompletion, clearCompletion, toggleMic, changeInstant, patchAssistantSettings, cancelPrompt, resetSession } = view.actions
   const wakeTriggered = runtimeStatus === 'listening'
@@ -60,6 +60,7 @@ export const SessionComposer = memo(function SessionComposer({ session, view }: 
           {!isAndroidRuntime && (runtimeStatus === 'sleeping' || wakeTriggered) && wakeConfidence !== null ? (
             <div className={`composer__wake composer__wake--${wakeTone}`}>
               <span className="composer__wake-primary">{wakeTriggered ? '✓ wake' : 'wake'}: {(wakeConfidence * 100).toFixed(2)}%</span>
+              {wakeTriggered && wakePeak !== null && <span className="composer__wake-peak">peak: {(wakePeak * 100).toFixed(2)}%</span>}
             </div>
           ) : null}
           <button type="button" className="shell__control shell__new-chat shell__icon-control" onClick={() => void resetSession()} aria-label="New Chat" aria-busy={resetPending} title={resetPending ? 'Starting new chat…' : 'New Chat'} disabled={resetPending || updateRuntimeBlocked}>

@@ -622,7 +622,12 @@ describe('desktop change-triggered canonical model controls', () => {
       authority.fieldState('runtimeStatus')[1]('listening')
       authority.fieldState('wakeConfidence')[1](0.5123)
     })
-    expect(container!.querySelector('.composer__wake--triggered')?.textContent).toBe('✓ wake: 51.23%')
+    const badge = container!.querySelector('.composer__wake--triggered')
+    expect(badge?.textContent).toBe('✓ wake: 51.23%')
+    await act(async () => { authority.fieldState('wakePeak')[1](0.9642) })
+    expect(container!.querySelector('.composer__wake--triggered')).toBe(badge)
+    expect(badge?.querySelector('.composer__wake-primary')?.textContent).toBe('✓ wake: 51.23%')
+    expect(badge?.querySelector('.composer__wake-peak')?.textContent).toBe('peak: 96.42%')
     await act(async () => { authority.fieldState('runtimeStatus')[1]('processing') })
     expect(container!.querySelector('.composer__wake')).toBeNull()
     await act(async () => {

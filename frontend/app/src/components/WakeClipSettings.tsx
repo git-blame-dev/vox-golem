@@ -99,7 +99,7 @@ export function WakeClipSettings(): JSX.Element {
   }
 
   return <section className="settings-clips" aria-label="Wake clips">
-    <div><strong>Wake clips</strong><p className="settings-panel__hint">Short local clips are saved when the microphone detects a wake. A folder names the detecting model, not necessarily the words spoken. No storage quota or automatic deletion.</p></div>
+    <div><strong>Wake clips</strong><p className="settings-panel__hint">When enabled, new clips save up to 2.96 seconds locally, ending at the trigger. A folder names the detecting model, not necessarily the words spoken. No storage quota or automatic deletion.</p></div>
     {settings === null ? <p>{error ?? 'Loading wake clip settings…'}</p> : <div className="settings-clips__controls">
       <SwitchField label="Save each detected wake" aria-label="Save wake clips" checked={settings.enabled} disabled={busy} onChange={(event) => void save(event.target.checked, settings.directory)} />
       <label className="ui-setting-select">Save directory<input aria-label="Wake clip directory" value={directory} onChange={(event) => setDirectory(event.target.value)} /></label>

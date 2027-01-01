@@ -497,11 +497,19 @@
 }
 
 .composer__wake--triggered {
+  flex-direction: column;
+  gap: 2px;
   background: #12683d;
   border-color: #42c982;
 }
 
 .composer__wake--triggered .composer__wake-primary {
+  color: #fff;
+}
+
+.composer__wake-peak {
+  font-size: 0.74em;
+  line-height: 1.1;
   color: #fff;
 }
 

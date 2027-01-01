@@ -16,6 +16,17 @@ function deferred<T>() {
 }
 
 describe('desktop runtime wire boundary', () => {
+  it('accepts an optional listening peak at or above the trigger', () => {
+    const read = (wake_peak: unknown, runtime_phase = 'listening') => parseDesktopRuntimeRead({
+      ...root(1), snapshot: { ...root(1).snapshot, voice: { ...voice, wake_peak, runtime_phase } },
+    }).snapshot?.voice.wakePeak
+    expect(parseDesktopRuntimeRead(root(1)).snapshot?.voice.wakePeak).toBeNull()
+    expect(read(null)).toBeNull()
+    expect(read(0.75)).toBe(0.75)
+    expect(read(0.91)).toBe(0.91)
+    for (const peak of [0.74, 1.1, NaN, '0.85']) expect(() => read(peak)).toThrow()
+    expect(() => read(0.86, 'sleeping')).toThrow()
+  })
   it.each([
     ['\uFEFF', true], [' \uFEFF\t', true], ['\u0085', false], [' \u0085\n', false],
   ] as const)('uses native correlation whitespace rules in roots and events: %j', (requestId, accepted) => {

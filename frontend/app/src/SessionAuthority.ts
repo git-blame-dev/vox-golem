@@ -75,6 +75,7 @@ export interface ConversationInteraction {
   readonly ttsPlaying: boolean
   readonly pendingTtsCommands: number
   readonly wakeConfidence: number | null
+  readonly wakePeak: number | null
   readonly isSwitchingResponseProfile: boolean
   readonly micStarting: boolean
   readonly micActive: boolean
@@ -180,7 +181,7 @@ const VIEW_KEYS = {
     'composerValue', 'partialTranscript', 'typedCompletionSuffix', 'voiceCompletionSuffix', 'unsavedResult',
     'androidAssistant', 'androidVoiceActive', 'conversationPagePending', 'headPagePending', 'voiceNotesOpen',
     'promptState', 'promptActivity', 'resetPending', 'micStarting', 'micActive', 'shortcutStaging',
-    'uiTextSize', 'wakeConfidence', 'isSwitchingResponseProfile', 'snapshotControlsInvalidated'],
+    'uiTextSize', 'wakeConfidence', 'wakePeak', 'isSwitchingResponseProfile', 'snapshotControlsInvalidated'],
   settings: ['startupState', 'runtimeStatus', 'assistantSettings', 'assistantSettingsPending',
     'assistantSettingsLoadError', 'assistantSettingsWriteError', 'uiThemeWriteError', 'snapshotControlsFresh', 'snapshotModelOptions',
     'uiTextSize', 'uiTheme', 'ttsEnabled', 'autoStopOnSilence', 'audioInputDevices', 'audioInputDeviceId',
@@ -239,7 +240,7 @@ export class SessionAuthority {
         conversationPagePending: false, headPagePending: false, androidVoiceActive: false,
         androidVoiceStatus: null, androidSpeechStatusError: null, partialTranscript: '',
         typedCompletionSuffix: '', voiceCompletionSuffix: '', ttsPlaying: false, pendingTtsCommands: 0,
-        wakeConfidence: null, isSwitchingResponseProfile: false, micStarting: false, micActive: false,
+        wakeConfidence: null, wakePeak: null, isSwitchingResponseProfile: false, micStarting: false, micActive: false,
         voiceNotesOpen: false, notices: [],
         noticeInteraction: { focused: false, hovered: false }, messages: getInitialMessages(),
         responseAnnouncement: '', promptActivity: null, promptState: 'idle', resetPending: false,

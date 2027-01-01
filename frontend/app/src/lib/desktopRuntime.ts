@@ -11,6 +11,7 @@ export interface VoiceProjection {
   readonly state: 'stopped' | 'starting' | 'active' | 'error'
   readonly runtimePhase: BackendRuntimePhase
   readonly wakeConfidence: number | null
+  readonly wakePeak: number | null
   readonly partialTranscript: { readonly sessionId: number; readonly revision: number; readonly text: string } | null
   readonly error: string | null
 }
@@ -57,8 +58,10 @@ function parseVoice(value: unknown): VoiceProjection {
   if (state !== 'stopped' && state !== 'starting' && state !== 'active' && state !== 'error') throw new Error('Invalid desktop capture state')
   const confidence = v['wake_confidence']
   if (confidence !== null && (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1)) throw new Error('Invalid wake confidence')
+  const wakePeak = v['wake_peak'] ?? null
+  if (wakePeak !== null && (v['runtime_phase'] !== 'listening' || confidence === null || typeof wakePeak !== 'number' || !Number.isFinite(wakePeak) || wakePeak < confidence || wakePeak > 1)) throw new Error('Invalid wake peak')
   const partial = v['partial_transcript'] === null ? null : record(v['partial_transcript'])
-  return { autoStopOnSilence: v['auto_stop_on_silence'], autoStartAvailable: v['auto_start_available'], captureId: nullableId(v['capture_id']), state, runtimePhase: parseRuntimePhase(v['runtime_phase'], 'voice.runtime_phase'), wakeConfidence: confidence,
+  return { autoStopOnSilence: v['auto_stop_on_silence'], autoStartAvailable: v['auto_start_available'], captureId: nullableId(v['capture_id']), state, runtimePhase: parseRuntimePhase(v['runtime_phase'], 'voice.runtime_phase'), wakeConfidence: confidence, wakePeak,
     partialTranscript: partial === null ? null : { sessionId: sequence(partial['session_id']), revision: sequence(partial['revision']), text: text(partial['text'], 256 * 1024) },
     error: v['error'] === null ? null : text(v['error'], 4096) }
 }
