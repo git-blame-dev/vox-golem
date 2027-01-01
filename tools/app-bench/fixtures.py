@@ -162,7 +162,7 @@ def expected_answer(case):
     raise ValueError('Unknown synthetic case')
 
 
-def generate_fixtures(directory, voice="en-gb", speed=160, wake_phrase="hey livekit", profile=None):
+def generate_fixtures(directory, voice="en-us", speed=160, wake_phrase="hey jarvis", profile=None):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     source = Path(__file__).resolve().parents[1] / "wakeword-bench" / "bench.py"

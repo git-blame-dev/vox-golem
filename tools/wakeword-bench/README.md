@@ -1,6 +1,6 @@
 # Reproducible wake-word benchmark
 
-Generate artificial speech, replay it through the production wake-word implementation, and compare detection policies on a fixed corpus. The suite is for **“hey livekit”** with the existing **normalized-f32 LiveKit feature profile**. Using a different classifier does not automatically make its phrase or preprocessing compatible with this suite.
+Generate artificial speech, replay it through the production **Hey Jarvis** detector and compare detection policies on a fixed corpus. Use the standard LiveKit WakeWord v2 ONNX model. The phrase, model generation and preprocessing must match the suite.
 
 ## Run
 
@@ -8,10 +8,10 @@ From the repository root on Linux, with the project's existing Rust build prereq
 
 ```bash
 make test-wakeword-bench
-make wakeword-bench WAKE_WORD_MODEL=/absolute/path/to/hey_livekit.onnx
+make wakeword-bench WAKE_WORD_MODEL=/absolute/path/to/hey_jarvis.onnx
 ```
 
-The command does not install dependencies, download models, record the microphone, play sounds, or change the running app. Supply a local classifier yourself. The official example classifier used during investigation has SHA-256 `8bd634fb7acf1e52d06307fb8f460abf2c7a40e561fb4532fc56e087e0246f62`; it differs from the SDK's smaller test-fixture classifier.
+Supply [hey_jarvis.onnx from LiveKit v2.2.0](https://github.com/livekit/livekit-wakeword/releases/tag/v2.2.0) externally. Verify SHA-256 `8b554c50809888ac14f67fa21acc3bd85e58f5678ee4f2be5d0041f9a2e62843`. The benchmark never downloads models, records the microphone, plays sounds or changes the running app.
 
 ### Deterministic speech tools in CI
 
@@ -47,17 +47,25 @@ Tool versions and generated audio fingerprints still belong in benchmark
 provenance; installing this CI tool does not establish equivalence with older
 corpora or other synthesis builds.
 
-The default artifact directory is ignored by Git: `target/wakeword-bench/validated-v1/`. Choose a new directory when changing the model, scorer, generator, or suite:
+The default artifact directory is ignored by Git: `target/wakeword-bench/validated-v2/`. Choose a new directory when changing the model, scorer, generator, or suite:
 
 ```bash
 make wakeword-bench \
-  WAKE_WORD_MODEL=/absolute/path/to/hey_livekit.onnx \
-  WAKE_BENCH_DIR=target/wakeword-bench/comparison-v1
+  WAKE_WORD_MODEL=/absolute/path/to/hey_jarvis.onnx \
+  WAKE_BENCH_DIR=target/wakeword-bench/comparison-v2
 ```
 
 Reusing a completed run verifies its fingerprints and recomputes its report from the frozen traces. It does not silently replace the corpus or rerun inference. Use a fresh artifact directory for an independent rerun. A failed/incomplete scoring run is rejected on reuse; its partial output remains available for investigation.
 
-## Fixed v1 corpus
+To exercise reset and framing against a known synthetic positive after generating the corpus, run the following with an external model and a WAV that crosses 0.5. The ordinary unit suite runs without model downloads.
+
+```bash
+WAKE_WORD_MODEL=/absolute/path/to/hey_jarvis.onnx \
+WAKE_WORD_WAV=target/wakeword-bench/validated-v2/audio/calibration/calibration-voice1-en-us-speed180-positive-isolated-clean.wav \
+cargo test --locked -p vox-golem --example wakeword_bench real_v2_reset -- --ignored
+```
+
+## Fixed v2 corpus
 
 [`suite.json`](suite.json) defines all phrases, voice settings, splits, perturbations, thresholds and temporal policies before evaluation:
 
@@ -72,7 +80,7 @@ Holdout uses different eSpeak voice variants/speeds and different negative texts
 
 ## Replay and policy evaluation
 
-The Cargo example imports the existing mel/embedding/classifier implementation directly. It hashes each WAV's loaded bytes against the manifest and parses that same in-memory buffer. It also snapshots the classifier for the run and records the snapshot's hash. It scores two-second windows at 80 ms hops. For every case it also feeds the production buffered `WakeWordRuntime` with 30 ms frames and requires its first detection at threshold 0.68 to match the score trace exactly. A cadence or detection mismatch fails the run.
+The Cargo example hashes and scores the same in-memory model and WAV bytes. The model consumes non-overlapping 1,280-sample frames (80 ms at 16 kHz) and retains state between them. Each case starts from the state after 25 silent frames. For every case the production buffered runtime also receives 30 ms blocks. Its first detection at threshold 0.5 must match the score trace exactly. A cadence or detection mismatch fails the run.
 
 The evaluator compares the suite's thresholds and one/two/three-consecutive-hit policies. A streak triggers at its **confirming** frame, not the first frame of the streak. Clip metrics use the first crossing, so an early false wake cannot be rescued by a later correct score. Stream events are clustered using the policy's streak, a below-threshold rearm and a two-second cooldown; a sustained high plateau counts once. This is a declared evaluation policy, not a simulation of how long an assistant conversation would keep detection disarmed.
 
@@ -85,32 +93,32 @@ Candidate selection uses calibration only and preserves every baseline-positive 
 | `manifest.json` | Frozen case IDs, labels/sample counts, per-WAV SHA-256, suite/generator/tool provenance |
 | `audio/` | Generated synthetic WAV files |
 | `scores.jsonl` | Every score and sample position, input lengths, production first-detection parity and runner timings |
-| `run-provenance.json` | Model, feature assets, runner binary/source, lockfile, corpus and trace fingerprints |
+| `run-provenance.json` | Model, runner binary/source, lockfile, corpus and trace fingerprints |
 | `runner.bin` | Executable snapshot used for this run, verified independently of later builds |
 | `report.json` | Machine-readable policy, split/scenario metrics, calibration selection and holdout gate |
 | `report.md` | Human-readable policy comparison |
 
 ```bash
 python3 tools/wakeword-bench/bench.py verify \
-  --output target/wakeword-bench/validated-v1
+  --output target/wakeword-bench/validated-v2
 python3 tools/wakeword-bench/bench.py report \
-  --output target/wakeword-bench/validated-v1
+  --output target/wakeword-bench/validated-v2
 ```
 
 `verify` checks corpus files and labels; `report` additionally checks trace completeness, score cadence, parity and provenance. Changed artifacts fail validation rather than being treated as a comparable result. For a full reproducibility check, independently generate/run into another directory and compare corpus hashes and per-case score traces. Timing values can differ across executions; score equality must be measured rather than assumed across hardware/runtime changes.
 
 ```bash
 make wakeword-bench \
-  WAKE_WORD_MODEL=/absolute/path/to/hey_livekit.onnx \
-  WAKE_BENCH_DIR=target/wakeword-bench/verified-repeat-v1
+  WAKE_WORD_MODEL=/absolute/path/to/hey_jarvis.onnx \
+  WAKE_BENCH_DIR=target/wakeword-bench/verified-repeat-v2
 python3 tools/wakeword-bench/compare_runs.py \
-  --left target/wakeword-bench/validated-v1 \
-  --right target/wakeword-bench/verified-repeat-v1
+  --left target/wakeword-bench/validated-v2 \
+  --right target/wakeword-bench/verified-repeat-v2
 ```
 
 The comparison verifies both runs before requiring identical corpus bytes, scorer sources, models, scores, sample positions, buffered-detector decisions and policy results. Elapsed wall-clock measurements are excluded. Each executable snapshot is independently fingerprint-verified; native build metadata can make executable bytes differ between builds, so their hashes are reported separately rather than treated as a score-reproducibility failure.
 
-The [validated v1 results](RESULTS.md) record the completed baseline and independent reproduction. One-off LiveKit parity, Sherpa and Kokoro investigations are retained as historical research under the outer project's local `docs/` directory, outside the source repository.
+The [legacy results](RESULTS.md) describe the retired v1 model and a different phrase. They are historical context only.
 
 ## Interpretation
 

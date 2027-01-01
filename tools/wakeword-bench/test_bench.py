@@ -29,7 +29,7 @@ class EvaluationTests(unittest.TestCase):
             for index in range(6):
                 destination = root / str(index)
                 destination.mkdir()
-                outputs.append(bench.pcm_from_espeak("hey livekit open the settings", "en-us+f3", 150, destination))
+                outputs.append(bench.pcm_from_espeak("hey jarvis open the settings", "en-us+f3", 150, destination))
             self.assertTrue(all(samples == outputs[0] for samples in outputs[1:]))
 
     def test_first_hit_respects_interval_and_streak(self):
@@ -177,10 +177,10 @@ class EvaluationTests(unittest.TestCase):
         self.assertIn("generator_fingerprint", provenance)
         self.assertNotIn("production_source_hashes", provenance)
 
-    def test_run_fingerprints_include_runner_helpers_and_both_feature_models(self):
+    def test_run_fingerprints_include_runner_helpers_and_streaming_model(self):
         source_hashes = bench.fingerprints()["production_sources"]
         self.assertIn("apps/desktop-tauri/src-tauri/src/wake_diagnostics.rs", source_hashes)
-        self.assertEqual(len(bench.fingerprints()["feature_model_hashes"]), 2)
+        self.assertIn("apps/desktop-tauri/src-tauri/src/livekit_wakeword/mod.rs", source_hashes)
 
     def test_seeded_pcm_and_wav_hash_repeat(self):
         pcm = bench.perturb([100, -200, 300, -400] * 64, {"gain": 1, "snr_db": 10}, "stable")
@@ -228,27 +228,27 @@ class EvaluationTests(unittest.TestCase):
     def test_trace_requires_complete_grid_and_case_length(self):
         metadata = {"kind": "metadata", "schema_version": 1, "sample_rate_hz": 16000,
                     "model_sha256": "a" * 64,
-                    "hop_samples": 1280, "window_samples": 32000,
-                    "feature_profile": "normalized_f32", "baseline_threshold": 0.680000007}
-        case = {"clip": {"duration_samples": 34_560}}
-        incomplete = {"kind": "case", "id": "clip", "input_samples": 34_560,
+                    "hop_samples": 1280, "window_samples": 1280,
+                    "feature_profile": "livekit_v2_streaming", "baseline_threshold": 0.680000007}
+        case = {"clip": {"duration_samples": 3_840}}
+        incomplete = {"kind": "case", "id": "clip", "input_samples": 3_840,
                       "baseline_detection_sample": None, "elapsed_ms": 1.5,
-                      "scores": [{"sample_end": 32_000, "score": 0.1}]}
+                      "scores": [{"sample_end": 1_280, "score": 0.1}]}
         with self.assertRaises(bench.BenchError):
             bench.validate_trace([metadata, incomplete], case)
         incomplete["scores"] = [
-            {"sample_end": 33_280, "score": 0.1}, {"sample_end": 34_560, "score": 0.1}]
+            {"sample_end": 2_560, "score": 0.1}, {"sample_end": 3_840, "score": 0.1}]
         with self.assertRaises(bench.BenchError):
             bench.validate_trace([metadata, incomplete], case)
         incomplete["scores"] = []
         with self.assertRaises(bench.BenchError):
             bench.validate_trace([metadata, incomplete], case)
-        incomplete["scores"] = [{"sample_end": 32_000, "score": 0.1}]
-        incomplete["scores"].append({"sample_end": 33_280, "score": 0.1})
-        incomplete["scores"].append({"sample_end": 34_560, "score": 0.1})
+        incomplete["scores"] = [{"sample_end": 1_280, "score": 0.1}]
+        incomplete["scores"].append({"sample_end": 2_560, "score": 0.1})
+        incomplete["scores"].append({"sample_end": 3_840, "score": 0.1})
         bench.validate_trace([metadata, incomplete], case, expected_baseline=0.68)
         with self.assertRaises(bench.BenchError):
-            bench.validate_trace([metadata, incomplete], {"clip": {"duration_samples": 35_000}})
+            bench.validate_trace([metadata, incomplete], {"clip": {"duration_samples": 4_000}})
 
     def test_cached_trace_hash_detects_tampering(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -318,8 +318,8 @@ class EvaluationTests(unittest.TestCase):
             specs = bench.expected_case_metadata(suite)
             cases = []
             trace_lines = [{"kind": "metadata", "schema_version": 1, "sample_rate_hz": 16000,
-                            "hop_samples": 1280, "window_samples": 32000, "baseline_threshold": 0.68,
-                            "feature_profile": "normalized_f32", "model_sha256": None}]
+                            "hop_samples": 1280, "window_samples": 1280, "baseline_threshold": 0.68,
+                            "feature_profile": "livekit_v2_streaming", "model_sha256": None}]
             model = root / "synthetic-model.onnx"
             model.write_bytes(b"synthetic-model")
             trace_lines[0]["model_sha256"] = bench.sha256(model)
@@ -378,8 +378,8 @@ class EvaluationTests(unittest.TestCase):
     def test_trace_missing_and_out_of_bounds_points_rejected(self):
         meta = {"kind": "metadata", "schema_version": 1, "sample_rate_hz": 16000,
                 "model_sha256": "a" * 64,
-                "hop_samples": 1280, "window_samples": 32000,
-                "feature_profile": "normalized_f32", "baseline_threshold": 0.68}
+                "hop_samples": 1280, "window_samples": 1280,
+                "feature_profile": "livekit_v2_streaming", "baseline_threshold": 0.68}
         with self.assertRaises(bench.BenchError):
             bench.validate_trace([meta], {"required": {"duration_samples": 1}})
         with self.assertRaises(bench.BenchError):

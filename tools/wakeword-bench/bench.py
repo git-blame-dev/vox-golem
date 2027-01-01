@@ -25,7 +25,7 @@ LEAD_MS = 2_000
 TRAIL_MS = 1_500
 ALLOWANCE = 8_000
 HOP = 1_280
-WINDOW = 32_000
+WINDOW = HOP
 GLOBAL_RUNNER_BINARY = ROOT / "target/release/examples/wakeword_bench"
 RUNNER_SNAPSHOT = "runner.bin"
 RUN_INCOMPLETE = ".run-incomplete"
@@ -34,11 +34,6 @@ SOURCES = [
     "apps/desktop-tauri/src-tauri/Cargo.toml",
     "apps/desktop-tauri/src-tauri/examples/wakeword_bench.rs",
     "apps/desktop-tauri/src-tauri/src/livekit_wakeword/mod.rs",
-    "apps/desktop-tauri/src-tauri/src/livekit_wakeword/melspectrogram.rs",
-    "apps/desktop-tauri/src-tauri/src/livekit_wakeword/embedding.rs",
-    "apps/desktop-tauri/src-tauri/src/livekit_wakeword/wakeword.rs",
-    "apps/desktop-tauri/src-tauri/src/livekit_wakeword/onnx/melspectrogram.onnx",
-    "apps/desktop-tauri/src-tauri/src/livekit_wakeword/onnx/embedding_model.onnx",
     "apps/desktop-tauri/src-tauri/src/wake_word.rs",
     "apps/desktop-tauri/src-tauri/src/wake_diagnostics.rs",
     "Cargo.lock",
@@ -399,7 +394,7 @@ def validate_trace(lines, expected_cases, expected_baseline=None):
         raise BenchError("runner metadata is missing its loaded model fingerprint")
     if (metadata.get("schema_version") != 1 or metadata.get("sample_rate_hz") != RATE or
             metadata.get("hop_samples") != HOP or metadata.get("window_samples") != WINDOW or
-            metadata.get("feature_profile") != "normalized_f32"):
+            metadata.get("feature_profile") != "livekit_v2_streaming"):
         raise BenchError("runner metadata contract mismatch")
     for key in ("baseline_threshold",):
         if (not isinstance(metadata.get(key), (int, float)) or isinstance(metadata[key], bool) or
@@ -580,9 +575,6 @@ def fingerprints(model=None, runner_binary=None):
     if runner_binary is not None and not binary.is_file():
         raise BenchError(f"runner snapshot is missing: {binary}")
     return {"benchmark_sha256": sha256(Path(__file__)), "production_sources": files,
-            "feature_model_hashes": {path: files[path] for path in (
-                "apps/desktop-tauri/src-tauri/src/livekit_wakeword/onnx/melspectrogram.onnx",
-                "apps/desktop-tauri/src-tauri/src/livekit_wakeword/onnx/embedding_model.onnx")},
             "runner_binary_sha256": sha256(binary) if binary.is_file() else None,
             "model_sha256": sha256(model) if model else None}
 
@@ -608,7 +600,7 @@ def snapshot_runner(output, source=None):
 
 def source_identity(fingerprints):
     return {key: fingerprints[key] for key in
-            ("benchmark_sha256", "production_sources", "feature_model_hashes", "model_sha256")}
+            ("benchmark_sha256", "production_sources", "model_sha256")}
 
 
 def require_unchanged_sources(before, after):

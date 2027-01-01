@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "name": "hey-livekit-synthetic-v1",
+  "name": "hey-jarvis-synthetic-v2",
   "sample_rate_hz": 16000,
   "seed": 73129,
-  "baseline": {"threshold": 0.68, "hits": 1},
-  "thresholds": [0.5, 0.68, 0.8, 0.9, 0.95, 0.97, 0.98],
+  "baseline": {"threshold": 0.5, "hits": 1},
+  "thresholds": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95],
   "consecutive_hits": [1, 2, 3],
   "cooldown_ms": 2000,
   "stream_seconds": 120,
@@ -21,16 +21,16 @@
     "calibration": {
       "voices": [{"name": "en-gb", "speed": 160}, {"name": "en-us", "speed": 180}],
       "positive": [
-        {"id": "isolated", "text": "hey livekit"},
-        {"id": "spaced", "text": "hey live kit"},
-        {"id": "command", "text": "hey livekit tell me the weather"},
-        {"id": "pause", "text": "hey livekit. Tell me the weather."}
+        {"id": "isolated", "text": "hey jarvis"},
+        {"id": "spaced", "text": "hey, jarvis"},
+        {"id": "command", "text": "hey jarvis tell me the weather"},
+        {"id": "pause", "text": "hey jarvis. Tell me the weather."}
       ],
       "negative": [
-        {"id": "like_that", "text": "hey like that"},
-        {"id": "like_it", "text": "hey like it"},
-        {"id": "live_cat", "text": "hey live cat"},
-        {"id": "little_kid", "text": "hey little kid"},
+        {"id": "jarvis", "text": "jarvis"},
+        {"id": "hey_travis", "text": "hey travis"},
+        {"id": "hey_jealous", "text": "hey jealous"},
+        {"id": "hey_java", "text": "hey java"},
         {"id": "weather", "text": "The weather is nice today. Please close the window."},
         {"id": "developer", "text": "Check the latest build and run the unit tests before restarting."}
       ]
@@ -38,16 +38,16 @@
     "holdout": {
       "voices": [{"name": "en-us+f3", "speed": 150}, {"name": "en-gb+f2", "speed": 190}],
       "positive": [
-        {"id": "isolated", "text": "hey livekit"},
-        {"id": "spaced", "text": "hey live kit"},
-        {"id": "settings", "text": "hey livekit open the settings"},
-        {"id": "pause", "text": "hey livekit. Show the latest result."}
+        {"id": "isolated", "text": "hey jarvis"},
+        {"id": "spaced", "text": "hey, jarvis"},
+        {"id": "settings", "text": "hey jarvis open the settings"},
+        {"id": "pause", "text": "hey jarvis. Show the latest result."}
       ],
       "negative": [
-        {"id": "light_kit", "text": "hey light kit"},
-        {"id": "life_kid", "text": "hey life kid"},
-        {"id": "look_it_up", "text": "hey look it up"},
-        {"id": "they_like_it", "text": "they like it"},
+        {"id": "hey_service", "text": "hey service"},
+        {"id": "hey_javis", "text": "hey javis"},
+        {"id": "hello_jarvis", "text": "hello jarvis"},
+        {"id": "they_gave_us", "text": "they gave us"},
         {"id": "lunch", "text": "We can discuss the schedule after lunch and choose a time tomorrow."},
         {"id": "code", "text": "Save the changes and check whether the application opens correctly."}
       ]

@@ -368,7 +368,7 @@ ordinary voice admission. The loopback model accepts the shared arithmetic
 transcript only. No microphone, credentials, live requests or live qualification.
 
 Start with a fresh schema-2 typed speech bundle. Keep the same four roles and
-place trusted local assets under its root at `models/hey_livekit.onnx`,
+place trusted local assets under its root at `models/hey_jarvis.onnx`,
 `models/silero-vad.onnx` and `models/parakeet-v2/` with
 `encoder-model.int8.onnx`, `decoder_joint-model.int8.onnx`, `nemo128.onnx` and
 `vocab.txt`. From the Linux checkout in WSL run

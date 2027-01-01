@@ -470,7 +470,7 @@ def unique_object(pairs):
 
 
 VOICE_PCM = 'fixtures/arithmetic.pcm'
-VOICE_ASSETS = ('models/hey_livekit.onnx', 'models/silero-vad.onnx',
+VOICE_ASSETS = ('models/hey_jarvis.onnx', 'models/silero-vad.onnx',
                 'models/parakeet-v2/encoder-model.int8.onnx',
                 'models/parakeet-v2/decoder_joint-model.int8.onnx',
                 'models/parakeet-v2/nemo128.onnx', 'models/parakeet-v2/vocab.txt')

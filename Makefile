@@ -5,7 +5,7 @@ SHELL := /bin/bash
 export CARGO_INCREMENTAL ?= 0
 
 WAKE_WORD_MODEL ?=
-WAKE_BENCH_DIR ?= target/wakeword-bench/validated-v1
+WAKE_BENCH_DIR ?= target/wakeword-bench/validated-v2
 
 # Root discovery can select the Android shell first. --config only merges
 # configuration; select the Rust app and hook working directory explicitly.
@@ -101,7 +101,7 @@ test-app-benchmark:
 	python3 -m unittest discover -s tools/app-bench -p 'test_*.py'
 
 wakeword-bench:
-	@test -n '$(WAKE_WORD_MODEL)' || { printf '%s\n' 'Set WAKE_WORD_MODEL to a local classifier ONNX file.' >&2; exit 1; }
+	@test -n '$(WAKE_WORD_MODEL)' || { printf '%s\n' 'Set WAKE_WORD_MODEL to a local LiveKit v2 standard ONNX file.' >&2; exit 1; }
 	python3 tools/wakeword-bench/bench.py run --model '$(WAKE_WORD_MODEL)' --output '$(WAKE_BENCH_DIR)'
 
 test-wakeword-bench:

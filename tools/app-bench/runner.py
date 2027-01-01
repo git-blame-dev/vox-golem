@@ -242,7 +242,7 @@ def speech_configuration_identity(source_config):
     config = tomllib.loads(source_config.read_text())
     identity = {key: config.get(key, default) for key, default in [
         ('initial_silence_timeout_ms', 2500), ('silence_timeout_ms', 750),
-        ('wake_word_detection_threshold', 0.68)]}
+        ('wake_word_detection_threshold', 0.5)]}
     hashes = {}
     for key in ['wake_word_model_path', 'silero_vad_model', 'parakeet_model_dir']:
         path = Path(config[key])
@@ -322,12 +322,12 @@ def isolated_environment(run, source_config, endpoint, live=False, reservation=N
             raise ValueError('Required speech asset missing')
         config.append(f'{key} = {json.dumps(str(path.resolve()))}')
     for key, default in [('initial_silence_timeout_ms', 2500), ('silence_timeout_ms', 750),
-                         ('wake_word_detection_threshold', 0.68)]:
+                         ('wake_word_detection_threshold', 0.5)]:
         config.append(f'{key} = {original.get(key, default)}')
     # Custom is selected in assistant settings, not the legacy backend enum.
     # No OpenCode table means no unrelated server is started.
     if entry == 'voice-speech':
-        config += ['wake_word_model_path = "models/hey_livekit.onnx"',
+        config += ['wake_word_model_path = "models/hey_jarvis.onnx"',
                    'silero_vad_model = "models/silero-vad.onnx"',
                    'parakeet_model_dir = "models/parakeet-v2"']
     typed_speech = entry in ('typed-speech', 'voice-speech')
@@ -1476,7 +1476,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--wake-phrase', help='Required for voice, unused by typed-workflow')
-    parser.add_argument('--voice', default='en-gb', choices=['en-gb', 'en-us', 'en-us+f3', 'en-gb+f2'])
+    parser.add_argument('--voice', default='en-us', choices=['en-gb', 'en-us', 'en-us+f3', 'en-gb+f2'])
     parser.add_argument('--cases', nargs='+', choices=list(CASES)+['arithmetic'])
     parser.add_argument('--entry', choices=['voice', 'typed', 'typed-control', 'typed-speech', 'voice-speech'], default='voice', help='Typed speech is a Neural Windows offline diagnostic')
     parser.add_argument('--desktop-platform', choices=['linux', 'windows'], default='linux')
