@@ -134,15 +134,26 @@ class CaptureTransportOwnershipTest {
         val sdk = FakeCaptureWearSdk()
         val late = TaskCompletionSource<OutputStream>()
         sdk.outputTask = late.task
-        val ownership = CaptureChannelOwnership(sdk, 50)
+        val owner = dev.gitblame.voxgolem.capture.CaptureChannelRetirementOwner(1)
+        val ownership = CaptureChannelOwnership(sdk, retirements = owner)
         val worker = Thread { runCatching { ownership.output(ownership.open("synthetic-phone", "/synthetic")) } }
-        worker.start()
-        assertTrue(sdk.outputRequested.await(2, TimeUnit.SECONDS))
-        ownership.close(); ownership.close(); worker.interrupt(); worker.join(2_000)
-        val outputClosed = CountDownLatch(1)
-        late.setResult(object : ByteArrayOutputStream() { override fun close() { outputClosed.countDown() } })
-        assertTrue(outputClosed.await(2, TimeUnit.SECONDS))
-        assertEquals(1, sdk.closeCount.get())
+        try {
+            worker.start()
+            assertTrue(sdk.outputRequested.await(2, TimeUnit.SECONDS))
+            ownership.close(); ownership.close(); worker.interrupt(); worker.join(2_000)
+            assertFalse(worker.isAlive)
+            assertEquals(1, owner.size)
+            val outputClosed = CountDownLatch(1)
+            late.setResult(object : ByteArrayOutputStream() { override fun close() { outputClosed.countDown() } })
+            // Stream and native channel retire independently. Neither callback proves both finished.
+            assertTrue(outputClosed.await(2, TimeUnit.SECONDS))
+            assertTrue(sdk.closed.await(2, TimeUnit.SECONDS))
+            await { owner.size == 0 }
+            assertEquals(1, sdk.closeCount.get())
+        } finally {
+            if (!late.task.isComplete) late.setException(IllegalStateException("Synthetic acquisition cancelled"))
+            ownership.close(); worker.interrupt(); worker.join(2_000)
+        }
     }
     @Test fun overflowAbortsWithoutSendingNormalStopAndRetiresALateChannel() {
         val sdk = FakeCaptureWearSdk()
