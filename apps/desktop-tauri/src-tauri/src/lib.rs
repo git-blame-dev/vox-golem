@@ -13177,7 +13177,9 @@ fn initialize_app_state(init: AppStateInit) -> AppState {
         microphone_capture: init.microphone_capture,
         native_voice: Arc::new(desktop_voice::DesktopVoiceRuntime::new()),
         native_observation: Mutex::new(desktop_observation::DesktopObservation::new()),
-        native_reply: Arc::new(Mutex::new(reply_speech::ReplySpeech::early_clauses())),
+        native_reply: Arc::new(Mutex::new(
+            reply_speech::ReplySpeech::short_opening_clauses(),
+        )),
         native_speech_delivery: Arc::new(Mutex::new(
             voxgolem_core::speech_delivery::SpeechDelivery::new(1),
         )),

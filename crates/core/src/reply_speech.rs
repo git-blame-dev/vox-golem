@@ -5,6 +5,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn short_opening_releases_complete_words_once_and_preserves_the_tail() {
+        let mut desktop = ReplySpeech::short_opening_clauses();
+        let mut mobile = ReplySpeech::early_clauses();
+        let opening =
+            "This synthetic explanation contains several complete words before punctuation appears";
+        for owner in [&mut desktop, &mut mobile] {
+            owner.begin("r", true);
+            assert!(owner.text("r", opening).speak.is_none());
+        }
+        assert!(mobile.text("r", " in").speak.is_none());
+        assert_eq!(desktop.text("r", " in").speak.unwrap().text, opening);
+        let canonical = format!("{opening} in this sentence.");
+        assert_eq!(
+            desktop.settle("r", Some(&canonical)).speak.unwrap().text,
+            "in this sentence."
+        );
+    }
+
+    #[test]
     fn early_clause_does_not_split_a_decimal_at_a_delta_boundary() {
         let mut owner = ReplySpeech::early_clauses();
         owner.begin("decimal", true);
@@ -495,6 +514,7 @@ pub struct ReplySpeech {
     scheduled: Option<String>,
     last_emitted: Option<String>,
     early: bool,
+    short_opening: bool,
     emitted_bytes: usize,
     emitted_words: usize,
     chunk_id: u64,
@@ -524,7 +544,16 @@ pub struct Decision {
 }
 
 impl ReplySpeech {
-    /// Opt-in mobile clause release. Default remains desktop LF release.
+    /// Release the opening of a long sentence sooner for nonincremental synthesis.
+    /// Keep subsequent chunks larger to limit synthesis calls and audible joins.
+    pub fn short_opening_clauses() -> Self {
+        Self {
+            short_opening: true,
+            ..Self::early_clauses()
+        }
+    }
+
+    /// Opt-in clause release. Default waits for LF or settlement.
     /// Feed append-only deltas and settle with committed canonical text. Apply
     /// cancellation before chunks; queue by (generation, chunk_id), fence callbacks
     /// with `valid`, and bound native pending work. No acknowledgement is needed by
@@ -626,9 +655,15 @@ impl ReplySpeech {
                     .strip_prefix(previous)
                     .unwrap_or("")
                     .trim_start_matches(' ');
-                // Reuse normalized complete words for mobile comma/long clauses.
-                let clause =
-                    pending.len() >= 140 || (pending.ends_with(',') && useful_words(pending) >= 5);
+                // Only split an unpunctuated opening at a complete word boundary.
+                let opening = self.short_opening
+                    && self.chunk_id == 0
+                    && self.paragraph.sentence_end == 0
+                    && pending.len() >= 80
+                    && useful_words(pending) >= 8;
+                let clause = opening
+                    || pending.len() >= 140
+                    || (pending.ends_with(',') && useful_words(pending) >= 5);
                 let end = if clause {
                     self.paragraph.excerpt.len()
                 } else {
