@@ -29,12 +29,28 @@ fn lock_voice_completion(state: &AppState) -> Result<VoiceCompletionGates<'_>, S
     })
 }
 
+#[derive(Clone, Copy)]
+enum WakeScore {
+    Live(f32),
+    Triggered(f32),
+}
+
+impl WakeScore {
+    fn for_phase(self, phase: &RuntimePhasePayload) -> Option<f32> {
+        match (self, phase) {
+            (Self::Live(score), RuntimePhasePayload::Sleeping)
+            | (Self::Triggered(score), RuntimePhasePayload::Listening) => Some(score),
+            _ => None,
+        }
+    }
+}
+
 pub(super) struct VoiceEffects {
     capture_id: Option<u64>,
     starting: bool,
     clip: voxgolem_audio::buffers::RollingAudioBuffer,
     partial: Option<PartialTranscriptionEventPayload>,
-    confidence: Option<f32>,
+    confidence: Option<WakeScore>,
     last_confidence: Instant,
     error: Option<String>,
 }
@@ -134,10 +150,10 @@ pub(super) fn build_voice_projection(
         } else {
             desktop_observation::VoiceState::Stopped
         },
+        wake_confidence: effects.confidence.and_then(|score| score.for_phase(&phase)),
         runtime_phase: phase,
         auto_stop_on_silence: state.voice_auto_stop.load(Ordering::Acquire),
         auto_start_available: state.voice_autostart_available.load(Ordering::Acquire),
-        wake_confidence: effects.confidence,
         partial_transcript: effects.partial.clone(),
         error: effects.error.clone(),
     })
@@ -448,13 +464,13 @@ fn process_frame(app: &tauri::AppHandle, frame: desktop_voice::VoiceFrame) -> Re
             if phase == RuntimePhasePayload::Sleeping {
                 effects.clip.append_frame(&frame.samples);
             }
-            if wake.is_some() {
-                clip = confidence.map(|score| (effects.clip.as_vec(), score));
+            if let Some(detection) = wake {
+                clip = Some((effects.clip.as_vec(), detection.confidence));
                 effects.clip.clear();
                 effects.partial = None;
-                effects.confidence = None;
+                effects.confidence = Some(WakeScore::Triggered(detection.confidence));
             } else if phase == RuntimePhasePayload::Sleeping {
-                effects.confidence = confidence;
+                effects.confidence = confidence.map(WakeScore::Live);
             }
         }
         if wake.is_some() {
@@ -519,6 +535,7 @@ fn process_frame(app: &tauri::AppHandle, frame: desktop_voice::VoiceFrame) -> Re
                 .take();
             if let Ok(mut effects) = state.voice_effects.lock() {
                 effects.partial = None;
+                effects.confidence = None;
             }
             state
                 .voice_input_reset_pending
@@ -1021,6 +1038,18 @@ pub(super) fn finish_reply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_trigger_score_survives_into_listening() {
+        use RuntimePhasePayload::{Listening, Processing, Sleeping};
+        let live = WakeScore::Live(0.49);
+        let trigger = WakeScore::Triggered(0.5123);
+        assert_eq!(live.for_phase(&Sleeping), Some(0.49));
+        assert_eq!(live.for_phase(&Listening), None);
+        assert_eq!(trigger.for_phase(&Listening), Some(0.5123));
+        assert_eq!(trigger.for_phase(&Processing), None);
+        assert_eq!(trigger.for_phase(&Sleeping), None);
+    }
 
     #[test]
     fn fresh_voice_projection_does_not_acknowledge_a_logically_stopped_blocked_worker() {

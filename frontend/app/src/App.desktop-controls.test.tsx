@@ -618,6 +618,18 @@ describe('desktop change-triggered canonical model controls', () => {
     })
     const wakeChip = container!.querySelector('.composer__utility-actions .composer__wake--medium')
     expect(wakeChip?.textContent).toBe('wake: 55.00%')
+    await act(async () => {
+      authority.fieldState('runtimeStatus')[1]('listening')
+      authority.fieldState('wakeConfidence')[1](0.5123)
+    })
+    expect(container!.querySelector('.composer__wake--triggered')?.textContent).toBe('✓ wake: 51.23%')
+    await act(async () => { authority.fieldState('runtimeStatus')[1]('processing') })
+    expect(container!.querySelector('.composer__wake')).toBeNull()
+    await act(async () => {
+      authority.fieldState('runtimeStatus')[1]('listening')
+      authority.fieldState('wakeConfidence')[1](null)
+    })
+    expect(container!.querySelector('.composer__wake')).toBeNull()
     expect(state.unexpected).toEqual([])
   })
 })

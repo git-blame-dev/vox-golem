@@ -477,6 +477,26 @@
   background: var(--accent-primary);
 }
 
+.composer__wake--triggered {
+  background: #12683d;
+  border-color: #42c982;
+}
+
+.composer__wake--triggered .composer__wake-primary {
+  color: #fff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer__wake--triggered {
+    animation: wake-confirmed 650ms ease-out;
+  }
+
+  @keyframes wake-confirmed {
+    from { background: #158049; box-shadow: 0 0 0 4px #42c98266; }
+    to { box-shadow: 0 0 0 8px #42c98200; }
+  }
+}
+
 .composer__wake--high .composer__wake-primary {
   color: var(--accent-primary-text);
 }

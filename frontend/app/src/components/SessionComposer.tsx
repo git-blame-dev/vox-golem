@@ -18,6 +18,8 @@ export const SessionComposer = memo(function SessionComposer({ session, view }: 
     promptActivity, wakeConfidence } = usePresentation(session, view, 'composer')
   const { onSubmit, changeComposer,
     onComposerKeyDown, acceptTypedCompletion, clearCompletion, toggleMic, changeInstant, patchAssistantSettings, cancelPrompt, resetSession } = view.actions
+  const wakeTriggered = runtimeStatus === 'listening'
+  const wakeTone = wakeTriggered ? 'triggered' : (wakeConfidence ?? 0) >= 0.7 ? 'high' : (wakeConfidence ?? 0) >= 0.4 ? 'medium' : 'low'
   const canStop = (promptState === 'executing' || promptState === 'stopping') && startupState.kind === 'ready' && startupState.promptCancellationAvailable
   const busy = promptState !== 'idle' || runtimeStatus === 'processing' || runtimeStatus === 'executing'
   const actionLabel = canStop ? promptState === 'stopping' ? 'Stopping…' : 'Stop' : busy ? 'Working…' : 'Send'
@@ -55,9 +57,9 @@ export const SessionComposer = memo(function SessionComposer({ session, view }: 
       <div className="composer__utility-row">
         <InstantModelSelect id="composerInstantSelect" label="Instant model" value={assistantSettings.instant} options={instantAssistantOptions} disabled={instantControlsDisabled} canRetry={(value) => localInstantCanRetry(startupState, value)} onChange={(value) => void changeInstant(value)} fastMode={assistantSettings.fastMode} onFastModeChange={(fastMode) => patchAssistantSettings({ fastMode })} />
         <div className="composer__utility-actions">
-          {!isAndroidRuntime && runtimeStatus === 'sleeping' && wakeConfidence !== null ? (
-            <div className={wakeConfidence >= 0.7 ? 'composer__wake composer__wake--high' : wakeConfidence >= 0.4 ? 'composer__wake composer__wake--medium' : 'composer__wake composer__wake--low'}>
-              <span className="composer__wake-primary">wake: {(wakeConfidence * 100).toFixed(2)}%</span>
+          {!isAndroidRuntime && (runtimeStatus === 'sleeping' || wakeTriggered) && wakeConfidence !== null ? (
+            <div className={`composer__wake composer__wake--${wakeTone}`}>
+              <span className="composer__wake-primary">{wakeTriggered ? '✓ wake' : 'wake'}: {(wakeConfidence * 100).toFixed(2)}%</span>
             </div>
           ) : null}
           <button type="button" className="shell__control shell__new-chat shell__icon-control" onClick={() => void resetSession()} aria-label="New Chat" aria-busy={resetPending} title={resetPending ? 'Starting new chat…' : 'New Chat'} disabled={resetPending || updateRuntimeBlocked}>
